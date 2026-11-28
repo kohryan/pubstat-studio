@@ -1,0 +1,10 @@
+target
+prototype-tahap1/node_modules
+prototype-tahap1/dist
+prototype-tahap1/src-tauri/target
+.DS_Store
+# Hasil build dan cache (jangan di-commit)
+/dist
+engine/*/target
+engine/**/target
+*.dmg

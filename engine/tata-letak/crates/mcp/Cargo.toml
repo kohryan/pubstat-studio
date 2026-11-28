@@ -1,0 +1,22 @@
+[package]
+name = "tataletak-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Publikasi Studio MCP server: JSON-RPC 2.0 over stdio, driving a running app or a headless session"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-mcp-server = { workspace = true }
+tataletak-engine = { workspace = true }
+tataletak-render = { workspace = true }
+tataletak-tools = { workspace = true }
+craft-file-formats = { workspace = true }
+tataletak-geom = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true, features = ["png"] }

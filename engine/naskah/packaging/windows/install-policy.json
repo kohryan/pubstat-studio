@@ -1,0 +1,291 @@
+{
+  "id": "naskah",
+  "name": "Publikasi Studio",
+  "upgradeCode": "075497F9-E861-45D0-9C7F-A74F8C34E6BA",
+  "sources": [
+    "naskah.wxs"
+  ],
+  "icon": "assets/app-icon/naskah.ico",
+  "localization": [],
+  "extensions": [
+    "UI",
+    "Util"
+  ],
+  "payloads": [
+    "naskah-cli.exe",
+    "naskah.exe"
+  ],
+  "registry": [
+    [
+      "-1",
+      "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\naskah.exe",
+      "",
+      "[#PublikasiStudioExe]"
+    ],
+    [
+      "-1",
+      "Software\\RegisteredApplications",
+      "Publikasi Studio",
+      "Software\\Publikasi Studio\\Capabilities"
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities",
+      "ApplicationName",
+      "Publikasi Studio"
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities",
+      "ApplicationDescription",
+      "Write and design documents; open and save Word files."
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities",
+      "ApplicationIcon",
+      "\"[#PublikasiStudioExe]\",0"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe",
+      "FriendlyAppName",
+      "Publikasi Studio"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.Document\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.docx\\OpenWithProgids",
+      "Publikasi Studio.Document",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".docx",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".docx",
+      "Publikasi Studio.Document"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.DocumentMacroEnabled\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.docm\\OpenWithProgids",
+      "Publikasi Studio.DocumentMacroEnabled",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".docm",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".docm",
+      "Publikasi Studio.DocumentMacroEnabled"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.Template\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.dotx\\OpenWithProgids",
+      "Publikasi Studio.Template",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".dotx",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".dotx",
+      "Publikasi Studio.Template"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.TemplateMacroEnabled\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.dotm\\OpenWithProgids",
+      "Publikasi Studio.TemplateMacroEnabled",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".dotm",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".dotm",
+      "Publikasi Studio.TemplateMacroEnabled"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.LegacyDocument\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.doc\\OpenWithProgids",
+      "Publikasi Studio.LegacyDocument",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".doc",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".doc",
+      "Publikasi Studio.LegacyDocument"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.LegacyTemplate\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.dot\\OpenWithProgids",
+      "Publikasi Studio.LegacyTemplate",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".dot",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".dot",
+      "Publikasi Studio.LegacyTemplate"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.RichText\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.rtf\\OpenWithProgids",
+      "Publikasi Studio.RichText",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".rtf",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".rtf",
+      "Publikasi Studio.RichText"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.OpenDocumentText\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.odt\\OpenWithProgids",
+      "Publikasi Studio.OpenDocumentText",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".odt",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Publikasi Studio\\Capabilities\\FileAssociations",
+      ".odt",
+      "Publikasi Studio.OpenDocumentText"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.Markdown\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.md\\OpenWithProgids",
+      "Publikasi Studio.Markdown",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".md",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Publikasi Studio.PlainText\\shell\\open\\command",
+      "",
+      "\"[#PublikasiStudioExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.txt\\OpenWithProgids",
+      "Publikasi Studio.PlainText",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\naskah.exe\\SupportedTypes",
+      ".txt",
+      ""
+    ]
+  ],
+  "mode": "dualScope"
+}

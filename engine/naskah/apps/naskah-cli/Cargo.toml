@@ -1,0 +1,30 @@
+[package]
+name = "naskah-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Publikasi Studio command line: convert, inspect, render, run commands, MCP server"
+
+[[bin]]
+name = "naskah-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+naskah-doc = { workspace = true }
+naskah-engine = { workspace = true }
+naskah-render = { workspace = true }
+naskah-mcp = { workspace = true }
+naskah-zotero = { workspace = true }
+naskah-validate = { workspace = true }
+serde_json = { workspace = true }
+sys-locale = "0.3"
+
+[dev-dependencies]
+naskah-fonts = { workspace = true }
+naskah-geom = { workspace = true, features = ["image"] }
+image = { workspace = true }
+craft-zip = { workspace = true }

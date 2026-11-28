@@ -1,0 +1,9 @@
+[package]
+name = "bps-pedoman"
+description = "Aturan Pedoman Pembuatan Publikasi BPS 2023: ukuran kertas, preset, anatomi buku, penomoran, pemeriksaan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }

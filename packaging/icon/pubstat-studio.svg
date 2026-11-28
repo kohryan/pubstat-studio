@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Ikon Pubstat Studio: halaman publikasi dengan grafik batang warna logo BPS. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A2E63"/>
+      <stop offset="0.55" stop-color="#0A5AA8"/>
+      <stop offset="1" stop-color="#16B4EC"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.15" r="0.9">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EAF2FB"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#B9CDE6"/>
+      <stop offset="1" stop-color="#E3EDF8"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB547"/>
+      <stop offset="1" stop-color="#F28C12"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A6D85A"/>
+      <stop offset="1" stop-color="#6DAE2C"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F8FE0"/>
+      <stop offset="1" stop-color="#0B5CB3"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="18"/>
+      <feOffset dy="18"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.38"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="iconShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12"/>
+      <feOffset dy="10"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.3"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Latar: kotak membulat ala macOS. -->
+  <g filter="url(#iconShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+    <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="3"/>
+  </g>
+
+  <!-- Halaman kedua di belakang (tumpukan buku). -->
+  <rect x="318" y="238" width="424" height="560" rx="34" fill="#FFFFFF" fill-opacity="0.22" transform="rotate(7 530 518)"/>
+
+  <!-- Halaman publikasi dengan sudut terlipat. -->
+  <g filter="url(#shadow)">
+    <path d="M318 228 H628 L742 342 V770 a34 34 0 0 1 -34 34 H318 a34 34 0 0 1 -34 -34 V262 a34 34 0 0 1 34 -34 Z" fill="url(#page)"/>
+    <path d="M628 228 V312 a30 30 0 0 0 30 30 H742 Z" fill="url(#fold)"/>
+  </g>
+
+  <!-- Judul dan baris teks. -->
+  <rect x="340" y="292" width="212" height="30" rx="15" fill="#0A3D7A"/>
+  <rect x="340" y="346" width="290" height="16" rx="8" fill="#9DB4D0"/>
+  <rect x="340" y="378" width="240" height="16" rx="8" fill="#C3D3E6"/>
+
+  <!-- Grafik batang (warna logo BPS). -->
+  <rect x="356" y="586" width="82" height="150" rx="14" fill="url(#orange)"/>
+  <rect x="468" y="512" width="82" height="224" rx="14" fill="url(#green)"/>
+  <rect x="580" y="430" width="82" height="306" rx="14" fill="url(#blue)"/>
+  <rect x="336" y="742" width="350" height="12" rx="6" fill="#0A3D7A"/>
+
+  <!-- Garis tren. -->
+  <polyline points="397,560 509,486 621,404" fill="none" stroke="#0A3D7A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="397" cy="560" r="15" fill="#FFFFFF" stroke="#0A3D7A" stroke-width="10"/>
+  <circle cx="509" cy="486" r="15" fill="#FFFFFF" stroke="#0A3D7A" stroke-width="10"/>
+  <circle cx="621" cy="404" r="15" fill="#FFFFFF" stroke="#0A3D7A" stroke-width="10"/>
+</svg>

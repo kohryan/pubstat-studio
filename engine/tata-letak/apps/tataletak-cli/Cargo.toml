@@ -1,0 +1,28 @@
+[package]
+name = "tataletak-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "tataletak-cli"
+path = "src/main.rs"
+
+[dependencies]
+tataletak-engine = { workspace = true }
+tataletak-render = { workspace = true }
+tataletak-doc = { workspace = true }
+tataletak-geom = { workspace = true }
+tataletak-color = { workspace = true }
+tataletak-compose = { workspace = true }
+tataletak-format = { workspace = true }
+tataletak-pdf = { workspace = true }
+tataletak-mcp = { workspace = true }
+craft-file-formats = { workspace = true }
+craft-image-codecs = { workspace = true }
+image = { workspace = true }
+serde_json = { workspace = true }

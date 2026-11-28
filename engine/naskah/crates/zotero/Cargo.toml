@@ -1,0 +1,21 @@
+[package]
+name = "naskah-zotero"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Publikasi Studio Zotero integration: Zotero's word-processor wire protocol, answered against an engine Session"
+
+[lints]
+workspace = true
+
+[dependencies]
+naskah-doc = { workspace = true }
+naskah-engine = { workspace = true }
+naskah-formats = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+naskah-docx = { workspace = true }
+proptest = { workspace = true }

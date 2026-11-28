@@ -1,0 +1,24 @@
+[package]
+name = "tataletak-idml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Publikasi Studio IDML (InDesign Markup Language) import and export"
+
+[lints]
+workspace = true
+
+[dependencies]
+tataletak-geom = { workspace = true }
+tataletak-color = { workspace = true }
+tataletak-doc = { workspace = true }
+tataletak-images = { workspace = true }
+craft-idml = { workspace = true }
+craft-xml = { workspace = true }
+craft-file-formats = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+tataletak-compose = { workspace = true }
+zip = { workspace = true }

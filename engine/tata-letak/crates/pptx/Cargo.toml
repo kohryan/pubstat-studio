@@ -1,0 +1,29 @@
+[package]
+name = "tataletak-pptx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Publikasi Studio PowerPoint (PPTX) export: pages as slides of editable shapes, pictures and text"
+
+[lints]
+workspace = true
+
+[dependencies]
+tataletak-geom = { workspace = true }
+tataletak-color = { workspace = true }
+tataletak-doc = { workspace = true }
+tataletak-fonts = { workspace = true }
+tataletak-compose = { workspace = true }
+tataletak-images = { workspace = true }
+skrifa = { workspace = true }
+thiserror = { workspace = true }
+craft-opc = { workspace = true }
+craft-pptx = { workspace = true }
+craft-image-codecs = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+zip = { workspace = true }
+image = { workspace = true, features = ["png"] }
+tataletak-fonts = { workspace = true, features = ["testing"] }
+quick-xml = { workspace = true }

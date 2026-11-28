@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <?ifndef HasCraftFontLicences ?>
+  <?define HasCraftFontLicences=0 ?>
+  <?endif?>
+  <Package Name="Publikasi Studio" Manufacturer="Learning Machines LLC" Version="$(var.Version)" UpgradeCode="075497F9-E861-45D0-9C7F-A74F8C34E6BA" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="Publikasi Studio word processor" Manufacturer="Learning Machines LLC" />
+    <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
+         (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Publikasi Studio is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="PublikasiStudioIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="PublikasiStudioIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/naskah" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/naskah" />
+    <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
+
+    <!-- Installer UI (#198): WixUI_Minimal is welcome + license, progress, then a finish page so
+         people can see the install worked. Its dialogs and bitmaps are WiX's own
+         (WixToolset.UI.wixext); package.ps1 builds the license RTF from LICENSE-MIT and
+         LICENSE-APACHE. The finish page offers to launch Publikasi Studio (ticked by default) through
+         WixShellExec (WixToolset.Util.wixext); silent installs (/qn) never show it. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Publikasi Studio" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#PublikasiStudioExe]" />
+    <CustomAction Id="LaunchPublikasiStudio" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+    <UI>
+      <ui:WixUI Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchPublikasiStudio" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="CraftSuiteFolder" Name="ArtCraft">
+        <Directory Id="INSTALLFOLDER" Name="Publikasi Studio" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Publikasi Studio" Level="1">
+      <ComponentGroupRef Id="AppNotices" />
+      <?if $(var.HasCraftFontLicences) = 1 ?>
+      <ComponentGroupRef Id="CraftFontLicences" />
+      <?endif?>
+      <ComponentGroupRef Id="PublikasiStudioFiles" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="AppNotices" Directory="INSTALLFOLDER">
+      <Files Include="$(var.AppNoticesDir)\**" />
+    </ComponentGroup>
+    <?if $(var.HasCraftFontLicences) = 1 ?>
+    <ComponentGroup Id="CraftFontLicences" Directory="INSTALLFOLDER">
+      <Files Include="$(var.DocsDir)\**" />
+    </ComponentGroup>
+    <?endif?>
+    <ComponentGroup Id="PublikasiStudioFiles" Directory="INSTALLFOLDER">
+      <Component Id="PublikasiStudioApp" Guid="855DCEC6-9285-444F-9382-9654B83B34F6">
+        <File Id="PublikasiStudioExe" Source="$(var.BinDir)\naskah.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Publikasi Studio" Description="Publikasi Studio word processor" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="PublikasiStudioIcon.ico" IconIndex="0" />
+        </File>
+
+        <RegistryValue Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\naskah.exe" Value="[#PublikasiStudioExe]" Type="string" />
+      <RegistryValue Root="HKMU" Key="Software\Publikasi Studio" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
+      </Component>
+
+      <!-- File associations (#295). Each document type gets a Publikasi Studio ProgId (name, icon, open
+           command) and is listed under the extension's OpenWithProgids, so Publikasi Studio shows in
+           Explorer's "Open with". The Word, RTF and ODT types are also Publikasi Studio's Capabilities
+           (RegisteredApplications), so it appears in Settings › Default apps, where the user
+           makes it the default (File › Options › General opens that page). Nothing here sets an
+           extension's default: the installer never takes over .docx from another app. Markdown and
+           plain text are only "Open with" candidates. Removed again on uninstall. -->
+      <Component Id="PublikasiStudioFileTypes" Guid="EFF89E6A-F9B8-49F9-B3AE-E243347484B4">
+        <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="Publikasi Studio" Value="Software\Publikasi Studio\Capabilities" Type="string" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities" Name="ApplicationName" Value="Publikasi Studio" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities" Name="ApplicationDescription" Value="Write and design documents; open and save Word files." Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities" Name="ApplicationIcon" Value="&quot;[#PublikasiStudioExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe" Name="FriendlyAppName" Value="Publikasi Studio" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+
+        <ProgId Id="Publikasi Studio.Document" Description="Word Document" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.Document\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.docx\OpenWithProgids" Name="Publikasi Studio.Document" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".docx" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".docx" Value="Publikasi Studio.Document" Type="string" />
+
+        <ProgId Id="Publikasi Studio.DocumentMacroEnabled" Description="Word Macro-Enabled Document" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.DocumentMacroEnabled\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.docm\OpenWithProgids" Name="Publikasi Studio.DocumentMacroEnabled" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".docm" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".docm" Value="Publikasi Studio.DocumentMacroEnabled" Type="string" />
+
+        <ProgId Id="Publikasi Studio.Template" Description="Word Template" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.Template\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.dotx\OpenWithProgids" Name="Publikasi Studio.Template" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".dotx" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".dotx" Value="Publikasi Studio.Template" Type="string" />
+
+        <ProgId Id="Publikasi Studio.TemplateMacroEnabled" Description="Word Macro-Enabled Template" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.TemplateMacroEnabled\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.dotm\OpenWithProgids" Name="Publikasi Studio.TemplateMacroEnabled" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".dotm" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".dotm" Value="Publikasi Studio.TemplateMacroEnabled" Type="string" />
+
+        <ProgId Id="Publikasi Studio.LegacyDocument" Description="Legacy Word Document" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.LegacyDocument\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.doc\OpenWithProgids" Name="Publikasi Studio.LegacyDocument" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".doc" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".doc" Value="Publikasi Studio.LegacyDocument" Type="string" />
+
+        <ProgId Id="Publikasi Studio.LegacyTemplate" Description="Legacy Word Template" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.LegacyTemplate\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.dot\OpenWithProgids" Name="Publikasi Studio.LegacyTemplate" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".dot" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".dot" Value="Publikasi Studio.LegacyTemplate" Type="string" />
+
+        <ProgId Id="Publikasi Studio.RichText" Description="Rich Text Document" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.RichText\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.rtf\OpenWithProgids" Name="Publikasi Studio.RichText" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".rtf" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".rtf" Value="Publikasi Studio.RichText" Type="string" />
+
+        <ProgId Id="Publikasi Studio.OpenDocumentText" Description="OpenDocument Text" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.OpenDocumentText\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.odt\OpenWithProgids" Name="Publikasi Studio.OpenDocumentText" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".odt" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Publikasi Studio\Capabilities\FileAssociations" Name=".odt" Value="Publikasi Studio.OpenDocumentText" Type="string" />
+
+        <ProgId Id="Publikasi Studio.Markdown" Description="Markdown Document" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.Markdown\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.md\OpenWithProgids" Name="Publikasi Studio.Markdown" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".md" Value="" Type="string" />
+
+        <ProgId Id="Publikasi Studio.PlainText" Description="Text Document" Icon="PublikasiStudioExe" IconIndex="0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Publikasi Studio.PlainText\shell\open\command" Value="&quot;[#PublikasiStudioExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.txt\OpenWithProgids" Name="Publikasi Studio.PlainText" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\naskah.exe\SupportedTypes" Name=".txt" Value="" Type="string" />
+      </Component>
+
+      <Component Id="PublikasiStudioCli">
+        <File Id="PublikasiStudioCliExe" Source="$(var.BinDir)\naskah-cli.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -1,0 +1,28 @@
+[package]
+name = "tataletak-compose"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Publikasi Studio text composition: paragraph composer (Knuth–Plass), hyphenation, justification, columns, threading, wrap"
+
+[lints]
+workspace = true
+
+[dependencies]
+unicode-bidi = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-bidi-mirroring = { workspace = true }
+unicode-script = { workspace = true }
+tataletak-geom = { workspace = true }
+tataletak-color = { workspace = true }
+tataletak-doc = { workspace = true }
+tataletak-fonts = { workspace = true }
+log = { workspace = true }
+regex = { workspace = true }
+fancy-regex = { workspace = true }
+miniz_oxide = "0.8"
+hypher = { version = "0.1.8", default-features = false, features = ["alloc", "croatian", "dutch", "french", "german", "greek", "italian", "portuguese", "spanish", "norwegian", "danish"] }
+
+[dev-dependencies]
+tataletak-fonts = { workspace = true, features = ["testing"] }
+proptest = { workspace = true }

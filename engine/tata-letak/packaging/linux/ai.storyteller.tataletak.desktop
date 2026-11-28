@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Publikasi Studio
+GenericName=Page Layout
+Comment=Lay out magazines, books and print documents
+Exec=tataletak %F
+TryExec=tataletak
+Icon=ai.storyteller.tataletak
+Terminal=false
+StartupNotify=true
+StartupWMClass=ai.storyteller.tataletak
+Categories=Graphics;Publishing;
+MimeType=application/x-tataletak;application/vnd.adobe.indesign-idml-package;
+Keywords=layout;page;desktop publishing;dtp;magazine;book;indesign;idml;typesetting;

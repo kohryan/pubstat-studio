@@ -1,0 +1,13 @@
+Publikasi Studio app icon (tataletak.svg, tataletak-small.svg and every file derived from them in
+this directory: tataletak-1024.png, tataletak-macos-512.png, tataletak.icns, tataletak.ico,
+hicolor/).
+
+Original artwork made for this project by the project owner in ArtCraft, then vectorised. No
+third-party material. Licensed like the rest of Publikasi Studio, under either of
+
+  * Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  * MIT license (https://opensource.org/licenses/MIT)
+
+at your option.
+
+Regenerate the derived files with packaging/icons.sh.
