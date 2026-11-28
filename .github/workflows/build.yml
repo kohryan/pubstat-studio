@@ -28,6 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-release
+          cache-on-failure: true
       - name: Versi
         id: ver
         shell: bash
@@ -67,6 +68,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos-release
+          cache-on-failure: true
       - name: Build rilis (dua arsitektur)
         run: |
           cargo build --release -p publikasi-studio --target aarch64-apple-darwin

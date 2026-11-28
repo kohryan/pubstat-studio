@@ -32,7 +32,7 @@ WizardStyle=modern
 ChangesAssociations=yes
 
 [Languages]
-Name: "id"; MessagesFile: "compiler:Languages\Indonesian.isl"
+; Bahasa Indonesia tidak ikut di Inno Setup bawaan runner GitHub: pemasang memakai bahasa Inggris.
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
