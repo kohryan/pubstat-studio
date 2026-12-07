@@ -250,6 +250,13 @@ impl ToolContext<'_> {
         self.doc.hit_item(si, sp, self.tol(4.0)).map(|id| (sr, id))
     }
 
+    /// Cmd/Ctrl-click cycles through page objects behind the current selection.
+    pub fn hit_below(&self, p: Point) -> Option<(SpreadRef, ItemId)> {
+        let (sr, point) = self.layout.spread_at(p)?;
+        let SpreadRef::Doc(si) = sr else { return self.hit_parent(sr, point) };
+        self.doc.hit_item_below(si, point, self.tol(4.0), self.selection.items.first().copied()).map(|id| (sr, id))
+    }
+
     /// The frontmost text frame under `p`, looking inside groups. [`Self::hit`] stops at the
     /// group, so a loaded text cursor over a text frame in a group found nothing to thread into
     /// (gaps 27); InDesign threads into it.

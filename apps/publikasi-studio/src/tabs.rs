@@ -97,7 +97,7 @@ pub fn bar(app: &mut Studio, ui: &mut egui::Ui) {
         return;
     }
     egui::Panel::top("ps-tabs")
-        .exact_size(32.0)
+        .exact_size(26.0)
         .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin { left: 8, right: 8, top: 2, bottom: 0 }))
         .show(ui, |ui| {
             egui::ScrollArea::horizontal().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
@@ -133,11 +133,11 @@ pub fn bar(app: &mut Studio, ui: &mut egui::Ui) {
 
 /// Satu tab: (diklik untuk pindah, diklik untuk tutup).
 fn tab(ui: &mut egui::Ui, i: usize, title: &str, dirty: bool, active: bool, path: Option<&str>) -> (bool, bool) {
-    let font = egui::FontId::proportional(12.5);
+    let font = egui::FontId::proportional(11.5);
     let label = if title.chars().count() > 32 { format!("{}…", title.chars().take(31).collect::<String>()) } else { title.to_string() };
     let galley = ui.painter().layout_no_wrap(label, font, if active { theme::TEXT } else { theme::TEXT_DIM });
     let w = (galley.size().x + 44.0).max(110.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     let resp = resp.on_hover_text(path.unwrap_or(title));
     let hovered = resp.hovered();
     let p = ui.painter();
@@ -148,13 +148,13 @@ fn tab(ui: &mut egui::Ui, i: usize, title: &str, dirty: bool, active: bool, path
     } else {
         Color32::TRANSPARENT
     };
-    p.rect(rect, CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 }, fill, Stroke::NONE, egui::StrokeKind::Inside);
+    p.rect(rect, CornerRadius::ZERO, fill, Stroke::NONE, egui::StrokeKind::Inside);
     if active {
         p.line_segment([rect.left_top() + vec2(6.0, 0.5), rect.right_top() + vec2(-6.0, 0.5)], Stroke::new(2.0, theme::ACCENT));
     }
     p.galley(egui::pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, theme::TEXT);
     // Tombol tutup: titik bila belum tersimpan, × saat kursor di atas tab.
-    let close_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - 15.0, rect.center().y), vec2(18.0, 18.0));
+    let close_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - 15.0, rect.center().y), vec2(16.0, 16.0));
     let close = ui.interact(close_rect, ui.scope_id().with(("ps-tab-close", i)), Sense::click()).on_hover_text("Tutup (⌘W)");
     let p = ui.painter();
     if hovered || close.hovered() || active && !dirty {
@@ -185,15 +185,15 @@ pub fn confirm_dialog(app: &mut Studio, ctx: &egui::Context) {
     let mut choice = None;
     egui::Modal::new(egui::Id::new("ps-close-tab"))
         .backdrop_color(Color32::from_black_alpha(150))
-        .frame(Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(12)).stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(20)))
+        .frame(Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(3)).stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(20)))
         .show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.label(RichText::new("Simpan perubahan?").size(16.0).strong());
+            ui.label(RichText::new("Simpan perubahan?").size(16.0).strong().family(crate::theme::bold()));
             ui.add_space(8.0);
             ui.label(RichText::new(format!("\"{title}\" punya perubahan yang belum disimpan. Perubahan akan hilang bila tidak disimpan.")).color(theme::TEXT_DIM));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                let save = egui::Button::new(RichText::new("Simpan").strong().color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(90.0, 30.0)).corner_radius(CornerRadius::same(7));
+                let save = egui::Button::new(RichText::new("Simpan").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(90.0, 30.0)).corner_radius(CornerRadius::same(3));
                 if ui.add(save).clicked() {
                     choice = Some(Choice::Save);
                 }

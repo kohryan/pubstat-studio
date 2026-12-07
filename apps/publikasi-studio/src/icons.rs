@@ -1,4 +1,4 @@
-//! Ikon garis Publikasi Studio, digambar sebagai vektor (tajam di semua skala dan tema).
+//! Ikon garis Pusaka Studio, digambar sebagai vektor (tajam di semua skala dan tema).
 //! Setiap ikon dirancang di kotak 24×24 lalu diskalakan ke ukuran tombol.
 
 use egui::{Color32, Painter, Rect, Response, Sense, Ui, Vec2, vec2};
@@ -86,6 +86,13 @@ pub enum Icon {
     Magnet,
     Paperclip,
     Folder,
+    Kerning,
+    HScale,
+    VScale,
+    Baseline,
+    Skew,
+    Language,
+    IndentRight,
 }
 
 use egui_phosphor::regular as ph;
@@ -171,6 +178,13 @@ pub fn glyph(icon: Icon) -> &'static str {
         Icon::Magnet => ph::MAGNET,
         Icon::Paperclip => ph::PAPERCLIP,
         Icon::Folder => ph::FOLDER_OPEN,
+        Icon::Kerning => ph::ARROWS_IN_LINE_HORIZONTAL,
+        Icon::HScale => ph::ARROWS_OUT_LINE_HORIZONTAL,
+        Icon::VScale => ph::ARROWS_OUT_LINE_VERTICAL,
+        Icon::Baseline => ph::ARROW_UP,
+        Icon::Skew => ph::PARALLELOGRAM,
+        Icon::Language => ph::GLOBE,
+        Icon::IndentRight => ph::TEXT_OUTDENT,
     }
 }
 
@@ -191,16 +205,11 @@ pub fn paint_with(p: &Painter, r: Rect, icon: Icon, color: Color32, filled: bool
 /// Tombol ikon persegi dengan keadaan aktif.
 pub fn button(ui: &mut Ui, icon: Icon, size: f32, active: bool, tip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, tip));
     let hovered = resp.hovered();
-    let bg = if active {
-        theme::ACCENT
-    } else if hovered {
-        theme::BG_HOVER
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(rect, 8.0, bg);
-    let pad = size * 0.22;
+    let bg = theme::hover_fill(ui, &resp, if active { theme::ACCENT_SOFT } else { Color32::TRANSPARENT });
+    ui.painter().rect_filled(rect, 2.0, bg);
+    let pad = size * 0.24;
     let color = if active { Color32::WHITE } else if hovered { theme::TEXT } else { theme::TEXT_DIM };
     paint_with(ui.painter(), rect.shrink(pad), icon, color, active);
     resp.on_hover_text(tip)
@@ -208,6 +217,6 @@ pub fn button(ui: &mut Ui, icon: Icon, size: f32, active: bool, tip: &str) -> Re
 
 /// Ikon kecil di sebelah teks (untuk menu dan judul).
 pub fn small(ui: &mut Ui, icon: Icon, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
     paint(ui.painter(), rect, icon, color);
 }

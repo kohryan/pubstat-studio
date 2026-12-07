@@ -1,7 +1,7 @@
 //! Format teks pada pilihan/kursor, dibaca dari model dokumen (gaya paragraf ← gaya karakter ←
 //! format lokal), agar bilah kontrol dan panel menampilkan nilai yang sebenarnya.
 
-use tataletak_doc::{Align, Capitalization, Leading, Position};
+use tataletak_doc::{Align, Capitalization, Kerning, Leading, Position};
 
 use crate::app::Studio;
 
@@ -13,6 +13,13 @@ pub struct TextState {
     /// `None` = spasi baris otomatis.
     pub leading: Option<f64>,
     pub tracking: f64,
+    pub kerning: Kerning,
+    /// Skala horizontal / vertikal, 1,0 = 100%.
+    pub h_scale: f64,
+    pub v_scale: f64,
+    pub baseline_shift: f64,
+    pub skew: f64,
+    pub language: String,
     pub underline: bool,
     pub strike: bool,
     pub caps: Capitalization,
@@ -49,6 +56,12 @@ pub fn text_state(app: &Studio) -> Option<TextState> {
             Leading::Points(v) => Some(v),
         },
         tracking: ch.tracking,
+        kerning: ch.kerning,
+        h_scale: ch.h_scale,
+        v_scale: ch.v_scale,
+        baseline_shift: ch.baseline_shift,
+        skew: ch.skew,
+        language: ch.language.clone(),
         underline: ch.underline,
         strike: ch.strikethrough,
         caps: ch.capitalization,

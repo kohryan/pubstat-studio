@@ -21,6 +21,8 @@ pub enum Action {
     /// Pindahkan berkas ke Tempat Sampah (sudah dikonfirmasi).
     Delete(PathBuf),
     Create(&'static Template, Identity, PageLayout),
+    /// Publikasi baru dari preset buku (indeks di `Home::presets`).
+    Preset(usize),
 }
 
 struct Recent {
@@ -56,11 +58,14 @@ pub struct Home {
     confirm_delete: Option<PathBuf>,
     dialog: Option<NewDialog>,
     filter: Filter,
+    /// Preset buku (mis. Provinsi Jawa Timur Dalam Angka).
+    pub presets: Vec<crate::preset::Preset>,
+    pending: Option<std::sync::mpsc::Receiver<(Vec<Recent>, Vec<crate::preset::Preset>)>>,
 }
 
 impl Home {
     pub fn new() -> Self {
-        let mut h = Self { visible: true, recent: Vec::new(), confirm_delete: None, dialog: None, filter: Filter::All };
+        let mut h = Self { visible: true, recent: Vec::new(), confirm_delete: None, dialog: None, filter: Filter::All, presets: Vec::new(), pending: None };
         h.refresh();
         h
     }
@@ -71,6 +76,10 @@ impl Home {
     }
 
     pub fn refresh(&mut self) {
+        if self.pending.is_some() { return; }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.pending = Some(receiver);
+        std::thread::spawn(move || {
         let mut v: Vec<Recent> = std::fs::read_dir(crate::paths::documents_dir())
             .into_iter()
             .flatten()
@@ -86,21 +95,29 @@ impl Home {
             })
             .collect();
         v.sort_by(|a, b| b.modified.cmp(&a.modified));
-        self.recent = v;
+            let presets = crate::preset::presets();
+            let _ = sender.send((v, presets));
+        });
     }
 
     pub fn ui(&mut self, ui: &mut Ui) -> Option<Action> {
+        match self.pending.as_ref().map(|p| p.try_recv()) {
+            Some(Ok((recent, presets))) => { self.recent = recent; self.presets = presets; self.pending = None; }
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)),
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.pending = None,
+            None => {},
+        }
         let mut out = None;
         egui::Panel::left("home-side")
-            .exact_size(252.0)
+            .exact_size(206.0)
             .resizable(false)
-            .frame(Frame::new().fill(theme::BG_BAR).inner_margin(Margin::symmetric(16, 20)))
+            .frame(Frame::new().fill(theme::BG_BAR).inner_margin(Margin::symmetric(16, 24)))
             .show(ui, |ui| {
                 if let Some(a) = self.sidebar(ui) {
                     out = Some(a);
                 }
             });
-        egui::CentralPanel::no_frame().frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin { left: 40, right: 40, top: 32, bottom: 24 })).show(ui, |ui| {
+        egui::CentralPanel::no_frame().frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin { left: 28, right: 28, top: 28, bottom: 24 })).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 if let Some(a) = self.main(ui) {
                     out = Some(a);
@@ -123,38 +140,33 @@ impl Home {
     fn sidebar(&mut self, ui: &mut Ui) -> Option<Action> {
         let mut out = None;
         ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::hover());
+            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
             crate::logo::paint(ui, r);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("Pubstat Studio").strong().size(15.0));
-                ui.label(RichText::new("Pedoman Publikasi BPS 2023").size(11.0).color(theme::TEXT_DIM));
-            });
+            ui.label(RichText::new("Pusaka Studio").family(theme::medium()).size(14.0));
         });
         ui.add_space(22.0);
         if primary(ui, Icon::Plus, "Publikasi baru") {
             self.dialog = Some(NewDialog::from(&TEMPLATES[0]));
         }
         ui.add_space(6.0);
-        if kit::action(ui, Icon::Export, "Buka berkas…", "Buka .pubstat, .idml, atau .indd", true).clicked()
-            && let Some(p) = rfd::FileDialog::new().add_filter("Publikasi", &["pubstat", "designcraft", "idml", "indd"]).set_directory(crate::paths::documents_dir()).pick_file()
+        if kit::action(ui, Icon::Folder, "Buka dokumen…", "Buka .pubstat, buku (.pubbook/.indb), .idml, .indd, Word (.docx/.doc), atau PDF", true).clicked()
+            && let Some(p) = rfd::FileDialog::new().add_filter("Dokumen", crate::app::OPEN_FILE_EXTENSIONS).set_directory(crate::paths::documents_dir()).pick_file()
         {
             out = Some(Action::Open(p));
         }
+        ui.label(RichText::new("Atau seret berkas ke jendela ini.").size(11.0).color(theme::TEXT_DIM));
         ui.add_space(22.0);
-        ui.label(RichText::new("TERBARU").size(10.5).strong().color(theme::TEXT_DIM));
+        ui.label(RichText::new("AKSES CEPAT").size(10.0).family(theme::medium()).color(theme::TEXT_DIM));
         ui.add_space(6.0);
         if self.recent.is_empty() {
             ui.label(RichText::new("Belum ada dokumen.").size(12.0).color(theme::TEXT_DIM));
         }
         for r in self.recent.iter().take(8) {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
-            if resp.hovered() {
-                ui.painter().rect_filled(rect, 6.0, theme::BG_HOVER);
-            }
+            ui.painter().rect_filled(rect, 2.0, theme::hover_fill(ui, &resp, theme::BG_BAR));
             icons::paint(ui.painter(), Rect::from_center_size(rect.left_center() + vec2(14.0, 0.0), vec2(15.0, 15.0)), Icon::Page, theme::TEXT_DIM);
-            let name = ellipsize(&r.name, 26);
-            ui.painter().text(rect.left_center() + vec2(30.0, 0.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.5), theme::TEXT);
+            let name = ellipsize(&r.name, 23);
+            ui.painter().text(rect.left_center() + vec2(30.0, 0.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(11.5), theme::TEXT);
             let resp = resp.on_hover_text(r.path.display().to_string());
             if resp.clicked() {
                 out = Some(Action::Open(r.path.clone()));
@@ -179,73 +191,71 @@ impl Home {
 
     fn main(&mut self, ui: &mut Ui) -> Option<Action> {
         let mut out = None;
-        ui.label(RichText::new("Mulai publikasi").size(26.0).strong());
-        ui.add_space(2.0);
-        ui.label(RichText::new("Pilih layout sesuai Pedoman Pembuatan Publikasi BPS. Kover dan pembatas bab diimpor sebagai gambar setelah dokumen dibuat.").color(theme::TEXT_DIM));
-        ui.add_space(20.0);
+        ui.label(RichText::new("Ruang kerja").size(23.0).family(theme::medium()));
+        ui.label(RichText::new("Publikasi yang rapi, dari naskah hingga siap terbit.").size(12.0).color(theme::TEXT_DIM));
+        ui.add_space(24.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Layout").size(15.0).strong());
-            ui.add_space(12.0);
-            if let Some(i) = kit::segmented(ui, &[(Seg::Text("Semua"), "Semua layout", self.filter == Filter::All), (Seg::Text("Buku"), "Publikasi buku (Bab 4)", self.filter == Filter::Book), (Seg::Text("Nonbuku"), "Publikasi nonbuku (Bab 5)", self.filter == Filter::NonBook)]) {
+            ui.label(RichText::new("Dokumen terbaru").size(13.0).family(theme::medium()));
+            kit::right(ui, |ui| { ui.label(RichText::new("Tersimpan di perangkat ini").size(10.5).color(theme::TEXT_DIM)); });
+        });
+        ui.add_space(8.0);
+        let ctx = ui.ctx().clone();
+        if self.recent.is_empty() {
+            Frame::new().stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(18)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(if self.pending.is_some() { "Memuat dokumen dan preset…" } else { "Buka dokumen atau mulai dari template publikasi." }).color(theme::TEXT_DIM));
+            });
+        }
+        for r in self.recent.iter_mut().take(5) {
+            ui.push_id(r.path.clone(), |ui| {
+            if r.thumb.is_none() { r.thumb = Some(load_thumb(&ctx, &r.path)); }
+            let resp = recent_card(ui, r);
+            let mut on_button = false;
+            if ui.rect_contains_pointer(resp.rect) {
+                for (offset, icon, tip) in [(62.0, Icon::Folder, "Tampilkan di Finder"), (34.0, Icon::Trash, "Pindahkan ke Tempat Sampah")] {
+                    let rect = Rect::from_min_size(resp.rect.right_top() + vec2(-offset, 15.0), vec2(22.0, 22.0));
+                    let mut overlay = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                    if overlay.add_sized(rect.size(), egui::Button::new(RichText::new(icons::glyph(icon)).size(13.0))).on_hover_text(tip).clicked() {
+                        on_button = true;
+                        if icon == Icon::Folder { out = Some(Action::Reveal(r.path.clone())); }
+                        else { self.confirm_delete = Some(r.path.clone()); }
+                    }
+                }
+            }
+            if resp.clicked() && !on_button { out = Some(Action::Open(r.path.clone())); }
+            resp.context_menu(|ui| {
+                if let Some(a) = file_menu(ui, &r.path, &mut self.confirm_delete) { out = Some(a); }
+            });
+            });
+        }
+        if !self.presets.is_empty() {
+            ui.add_space(24.0);
+            ui.label(RichText::new("Preset publikasi").size(13.0).family(theme::medium()));
+            ui.add_space(8.0);
+            for (i, p) in self.presets.iter().enumerate() {
+                if preset_card(ui, p).clicked() { out = Some(Action::Preset(i)); }
+            }
+        }
+        ui.add_space(24.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Template layout").size(13.0).family(theme::medium()));
+            ui.add_space(16.0);
+            if let Some(i) = kit::segmented(ui, &[(Seg::Text("Semua"), "Semua template", self.filter == Filter::All), (Seg::Text("Buku"), "Template buku", self.filter == Filter::Book), (Seg::Text("Nonbuku"), "Template nonbuku", self.filter == Filter::NonBook)]) {
                 self.filter = [Filter::All, Filter::Book, Filter::NonBook][i];
             }
         });
         ui.add_space(12.0);
+        let gap = 12.0;
+        let columns = ((ui.available_width() + gap) / 188.0).floor().clamp(2.0, 5.0);
+        let width = (ui.available_width() - gap * (columns - 1.0)) / columns;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
+            ui.spacing_mut().item_spacing = vec2(gap, gap);
             for t in TEMPLATES.iter().filter(|t| match self.filter {
                 Filter::All => true,
                 Filter::Book => t.category == Category::Buku,
                 Filter::NonBook => t.category == Category::NonBuku,
             }) {
-                if template_card(ui, t).clicked() {
-                    self.dialog = Some(NewDialog::from(t));
-                }
-            }
-        });
-        ui.add_space(28.0);
-        ui.label(RichText::new("Dokumen terbaru").size(15.0).strong());
-        ui.add_space(12.0);
-        if self.recent.is_empty() {
-            Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(20)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    icons::small(ui, Icon::Info, theme::TEXT_DIM);
-                    ui.label(RichText::new("Dokumen yang Anda buat akan tampil di sini.").color(theme::TEXT_DIM));
-                });
-            });
-        }
-        let ctx = ui.ctx().clone();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
-            for r in self.recent.iter_mut().take(12) {
-                if r.thumb.is_none() {
-                    r.thumb = Some(load_thumb(&ctx, &r.path));
-                }
-                let resp = recent_card(ui, r);
-                // Tombol cepat di pojok kartu: tampilkan di Finder & hapus.
-                let hovering = ui.rect_contains_pointer(resp.rect);
-                let mut on_button = false;
-                if hovering {
-                    let b1 = Rect::from_min_size(resp.rect.right_top() + vec2(-62.0, 14.0), vec2(24.0, 24.0));
-                    let b2 = Rect::from_min_size(resp.rect.right_top() + vec2(-34.0, 14.0), vec2(24.0, 24.0));
-                    if ui.put(b1, egui::Button::new(RichText::new(icons::glyph(Icon::Folder)).size(14.0)).fill(theme::BG_BUTTON)).on_hover_text("Tampilkan di Finder").clicked() {
-                        out = Some(Action::Reveal(r.path.clone()));
-                        on_button = true;
-                    }
-                    if ui.put(b2, egui::Button::new(RichText::new(icons::glyph(Icon::Trash)).size(14.0).color(theme::ERR)).fill(theme::BG_BUTTON)).on_hover_text("Hapus (pindahkan ke Tempat Sampah)").clicked() {
-                        self.confirm_delete = Some(r.path.clone());
-                        on_button = true;
-                    }
-                }
-                if resp.clicked() && !on_button {
-                    out = Some(Action::Open(r.path.clone()));
-                }
-                resp.context_menu(|ui| {
-                    if let Some(a) = file_menu(ui, &r.path, &mut self.confirm_delete) {
-                        out = Some(a);
-                    }
-                });
+                if template_card(ui, t, width).clicked() { self.dialog = Some(NewDialog::from(t)); }
             }
         });
         out
@@ -258,15 +268,15 @@ impl Home {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         egui::Modal::new(egui::Id::new("ps-delete-file"))
             .backdrop_color(Color32::from_black_alpha(150))
-            .frame(Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(12)).stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(20)))
+            .frame(Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(3)).stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(20)))
             .show(ctx, |ui| {
                 ui.set_width(380.0);
-                ui.label(RichText::new("Hapus dokumen?").size(16.0).strong());
+                ui.label(RichText::new("Hapus dokumen?").size(16.0).strong().family(crate::theme::bold()));
                 ui.add_space(8.0);
                 ui.label(RichText::new(format!("\"{name}\" akan dipindahkan ke Tempat Sampah. Anda masih bisa mengembalikannya dari Finder.")).color(theme::TEXT_DIM));
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    let del = egui::Button::new(RichText::new("Pindahkan ke Tempat Sampah").strong().color(Color32::WHITE)).fill(theme::ERR).min_size(vec2(200.0, 30.0)).corner_radius(CornerRadius::same(7));
+                    let del = egui::Button::new(RichText::new("Pindahkan ke Tempat Sampah").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ERR).min_size(vec2(200.0, 30.0)).corner_radius(CornerRadius::same(3));
                     if ui.add(del).clicked() {
                         out = Some(Action::Delete(path.clone()));
                         self.confirm_delete = None;
@@ -288,7 +298,7 @@ impl Home {
         let d = self.dialog.as_mut()?;
         let modal = egui::Modal::new(egui::Id::new("ps-new-publication"))
             .backdrop_color(Color32::from_black_alpha(150))
-            .frame(Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(14)).stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(0)))
+            .frame(Frame::new().fill(theme::BG_PANEL).corner_radius(CornerRadius::same(3)).stroke(Stroke::new(1.0, theme::LINE)).inner_margin(Margin::same(0)))
             .show(ctx, |ui| {
                 let size = vec2(1040.0f32.min(ctx.content_rect().width() - 60.0), 640.0f32.min(ctx.content_rect().height() - 60.0));
                 ui.set_width(size.x);
@@ -297,7 +307,7 @@ impl Home {
                 Frame::new().inner_margin(Margin { left: 22, right: 16, top: 16, bottom: 12 }).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("Publikasi baru").size(18.0).strong());
+                            ui.label(RichText::new("Publikasi baru").size(18.0).strong().family(crate::theme::bold()));
                             ui.label(RichText::new(d.template.description).color(theme::TEXT_DIM));
                         });
                         kit::right(ui, |ui| {
@@ -318,7 +328,7 @@ impl Home {
                         ui.set_height(body_h);
                         egui::ScrollArea::vertical().id_salt("nd-list").show(ui, |ui| ui.vertical(|ui| {
                             for (cat, title) in [(Category::Buku, "BUKU"), (Category::NonBuku, "NONBUKU")] {
-                                ui.label(RichText::new(title).size(10.5).strong().color(theme::TEXT_DIM));
+                                ui.label(RichText::new(title).size(10.5).strong().family(crate::theme::bold()).color(theme::TEXT_DIM));
                                 ui.add_space(4.0);
                                 for t in TEMPLATES.iter().filter(|t| t.category == cat) {
                                     let on = std::ptr::eq(d.template, t);
@@ -362,11 +372,11 @@ impl Home {
                                 .find(|c| c.level == Level::Error)
                                 .map(|c| c.text);
                             let ready = !d.identity.title.trim().is_empty() && id_error.is_none();
-                            let btn = egui::Button::new(RichText::new("Buat publikasi").strong().color(Color32::WHITE)).fill(if ready { theme::ACCENT } else { theme::BG_BUTTON }).min_size(vec2(132.0, 32.0)).corner_radius(CornerRadius::same(8));
+                            let btn = egui::Button::new(RichText::new("Buat publikasi").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(if ready { theme::ACCENT } else { theme::BG_BUTTON }).min_size(vec2(132.0, 32.0)).corner_radius(CornerRadius::same(3));
                             if ui.add_enabled(ready, btn).on_disabled_hover_text(id_error.clone().unwrap_or_else(|| "Isi judul publikasi dahulu".into())).clicked() {
                                 create = true;
                             }
-                            if ui.add(egui::Button::new("Batal").fill(theme::BG_BUTTON).min_size(vec2(80.0, 32.0)).corner_radius(CornerRadius::same(8))).clicked() {
+                            if ui.add(egui::Button::new("Batal").min_size(vec2(80.0, 32.0)).corner_radius(CornerRadius::same(3))).clicked() {
                                 close = true;
                             }
                         });
@@ -389,10 +399,11 @@ impl Home {
 
 fn primary(ui: &mut Ui, icon: Icon, text: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
-    let bg = if resp.hovered() { theme::ACCENT.gamma_multiply(1.15) } else { theme::ACCENT };
-    ui.painter().rect_filled(r, 8.0, bg);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
+    let bg = theme::hover_fill(ui, &resp, theme::ACCENT);
+    ui.painter().rect_filled(r, 2.0, bg);
     icons::paint_with(ui.painter(), Rect::from_center_size(r.left_center() + vec2(20.0, 0.0), vec2(16.0, 16.0)), icon, Color32::WHITE, true);
-    ui.painter().text(r.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(13.0), Color32::WHITE);
+    ui.painter().text(r.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, text, egui::FontId::new(12.0, theme::medium()), Color32::WHITE);
     resp.clicked()
 }
 
@@ -452,25 +463,39 @@ fn draw_spread(p: &egui::Painter, area: Rect, l: &PageLayout, strong: bool) {
     }
 }
 
-fn template_card(ui: &mut Ui, t: &Template) -> egui::Response {
-    let size = vec2(214.0, 236.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let p = ui.painter_at(rect.expand(4.0));
-    let hover = resp.hovered();
-    p.rect(rect, 12.0, if hover { theme::BG_HOVER } else { theme::BG_PANEL }, Stroke::new(1.0, if hover { theme::ACCENT } else { theme::LINE }), egui::StrokeKind::Inside);
-    let thumb = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(size.x - 20.0, 140.0));
-    p.rect_filled(thumb, 8.0, theme::PASTEBOARD);
+fn template_card(ui: &mut Ui, t: &Template, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 169.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), t.name));
+    let p = ui.painter_at(rect);
+    p.rect(rect, 2.0, theme::hover_fill(ui, &resp, theme::BG_PANEL), Stroke::new(1.0, if resp.hovered() { theme::ACCENT } else { theme::LINE }), egui::StrokeKind::Inside);
+    let thumb = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(width - 2.0, 104.0));
+    p.rect_filled(thumb, 0.0, theme::BG_BAR);
     let l = t.layout();
-    draw_spread(&p, thumb.shrink(14.0), &l, false);
-    let x = rect.left() + 14.0;
-    p.text(pos2(x, thumb.bottom() + 12.0), egui::Align2::LEFT_TOP, t.name, egui::FontId::proportional(14.0), theme::TEXT);
-    p.text(pos2(x, thumb.bottom() + 32.0), egui::Align2::LEFT_TOP, meta_line(&l), egui::FontId::proportional(11.5), theme::TEXT_DIM);
-    let chip = if t.category == Category::Buku { "Buku" } else { "Nonbuku" };
-    let galley = ui.painter().layout_no_wrap(chip.into(), egui::FontId::proportional(10.5), theme::ACCENT);
-    let chip_r = Rect::from_min_size(pos2(x, rect.bottom() - 30.0), galley.size() + vec2(14.0, 6.0));
-    p.rect_filled(chip_r, 10.0, theme::ACCENT_SOFT);
-    p.galley(chip_r.min + vec2(7.0, 3.0), galley, theme::ACCENT);
+    draw_spread(&p, thumb.shrink(16.0), &l, false);
+    let x = rect.left() + 12.0;
+    p.text(pos2(x, thumb.bottom() + 11.0), egui::Align2::LEFT_TOP, t.name, egui::FontId::new(12.0, theme::medium()), theme::TEXT);
+    let (w, h) = l.size_mm();
+    p.text(pos2(x, thumb.bottom() + 30.0), egui::Align2::LEFT_TOP,
+        format!("{} × {} cm  /  {}", cm(w), cm(h), if l.facing_pages { "Spread" } else { "Halaman" }),
+        egui::FontId::proportional(10.5), theme::TEXT_DIM);
     resp.on_hover_text(format!("{}\nContoh: {}", t.description, t.example))
+}
+
+fn preset_card(ui: &mut Ui, preset: &crate::preset::Preset) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 76.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &preset.name));
+    let p = ui.painter_at(rect);
+    p.rect(rect, 2.0, theme::hover_fill(ui, &resp, theme::BG_PANEL), Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
+    let book = Rect::from_min_size(rect.min + vec2(16.0, 12.0), vec2(36.0, 50.0));
+    p.rect(book, 1.0, theme::BG_BAR, Stroke::new(1.0, theme::TEXT_DIM), egui::StrokeKind::Inside);
+    p.line_segment([book.left_top() + vec2(5.0, 0.0), book.left_bottom() + vec2(5.0, 0.0)], Stroke::new(1.0, theme::ACCENT));
+    icons::paint(&p, book.shrink(8.0), Icon::Publication, theme::TEXT_DIM);
+    let x = rect.left() + 70.0;
+    let limit = ((rect.width() - 130.0) / 7.0).max(10.0) as usize;
+    p.text(pos2(x, rect.top() + 18.0), egui::Align2::LEFT_TOP, ellipsize(&preset.name, limit), egui::FontId::new(13.0, theme::medium()), theme::TEXT);
+    p.text(pos2(x, rect.top() + 41.0), egui::Align2::LEFT_TOP, format!("{} bab  ·  Template buku", preset.chapters.len()), egui::FontId::proportional(11.0), theme::TEXT_DIM);
+    icons::paint(&p, Rect::from_center_size(rect.right_center() - vec2(22.0, 0.0), vec2(16.0, 16.0)), Icon::CaretRight, theme::TEXT_DIM);
+    resp.on_hover_text(&preset.description)
 }
 
 fn layout_row(ui: &mut Ui, t: &Template, on: bool) -> egui::Response {
@@ -482,7 +507,7 @@ fn layout_row(ui: &mut Ui, t: &Template, on: bool) -> egui::Response {
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(r, 8.0, bg);
+    ui.painter().rect_filled(r, 2.0, bg);
     if on {
         ui.painter().rect_stroke(r, 8.0, Stroke::new(1.0, theme::ACCENT), egui::StrokeKind::Inside);
     }
@@ -490,7 +515,7 @@ fn layout_row(ui: &mut Ui, t: &Template, on: bool) -> egui::Response {
     let thumb = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(52.0, 40.0));
     ui.painter().rect_filled(thumb, 6.0, theme::PASTEBOARD);
     draw_spread(ui.painter(), thumb.shrink(5.0), &l, false);
-    ui.painter().text(r.min + vec2(66.0, 10.0), egui::Align2::LEFT_TOP, t.name, egui::FontId::proportional(12.5), theme::TEXT);
+    ui.painter().text(r.min + vec2(66.0, 10.0), egui::Align2::LEFT_TOP, t.name, egui::FontId::proportional(11.5), theme::TEXT);
     let (w, h) = l.size_mm();
     ui.painter().text(r.min + vec2(66.0, 28.0), egui::Align2::LEFT_TOP, format!("{} × {} cm", cm(w), cm(h)), egui::FontId::proportional(11.0), theme::TEXT_DIM);
     resp
@@ -641,7 +666,7 @@ fn preview(ui: &mut Ui, d: &NewDialog) {
     let mut checks: Vec<Check> = structure_checks(&d.identity, d.template.sections, is_book);
     checks.extend(layout_checks(&d.layout, is_book));
     checks.sort_by_key(|c| c.level);
-    ui.label(RichText::new("Cek pedoman").strong());
+    ui.label(RichText::new("Cek pedoman").strong().family(crate::theme::bold()));
     ui.add_space(6.0);
     egui::ScrollArea::vertical().id_salt("nd-checks").show(ui, |ui| {
         for c in &checks {
@@ -669,28 +694,24 @@ fn load_thumb(ctx: &egui::Context, path: &std::path::Path) -> Option<TextureHand
     Some(ctx.load_texture(format!("thumb-{}", path.display()), img, egui::TextureOptions::LINEAR))
 }
 
-fn recent_card(ui: &mut Ui, r: &Recent) -> egui::Response {
-    let size = vec2(176.0, 228.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let hover = resp.hovered();
-    let p = ui.painter_at(rect.expand(2.0));
-    p.rect(rect, 12.0, if hover { theme::BG_HOVER } else { theme::BG_PANEL }, Stroke::new(1.0, if hover { theme::ACCENT } else { theme::LINE }), egui::StrokeKind::Inside);
-    let area = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(size.x - 20.0, 160.0));
-    p.rect_filled(area, 8.0, theme::PASTEBOARD);
-    match r.thumb.as_ref().and_then(|t| t.as_ref()) {
-        Some(tex) => {
-            let ts = tex.size_vec2();
-            let s = (area.width() - 20.0) / ts.x;
-            let s = s.min((area.height() - 20.0) / ts.y);
-            let img = Rect::from_center_size(area.center(), ts * s);
-            p.rect_filled(img.translate(vec2(2.0, 3.0)), 2.0, Color32::from_black_alpha(70));
-            p.image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        }
-        None => icons::paint(&p, Rect::from_center_size(area.center(), vec2(36.0, 36.0)), Icon::Page, theme::TEXT_DIM),
-    }
-    p.text(pos2(rect.left() + 12.0, area.bottom() + 12.0), egui::Align2::LEFT_TOP, ellipsize(&r.name, 22), egui::FontId::proportional(13.0), theme::TEXT);
-    p.text(pos2(rect.left() + 12.0, area.bottom() + 31.0), egui::Align2::LEFT_TOP, relative(r.modified), egui::FontId::proportional(11.0), theme::TEXT_DIM);
-    resp.on_hover_text(r.path.display().to_string())
+fn recent_card(ui: &mut Ui, recent: &Recent) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &recent.name));
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 1.0, theme::hover_fill(ui, &resp, theme::BG_APP));
+    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, theme::LINE));
+    let area = Rect::from_min_size(rect.min + vec2(12.0, 7.0), vec2(28.0, 39.0));
+    if let Some(tex) = recent.thumb.as_ref().and_then(|t| t.as_ref()) {
+        let ts = tex.size_vec2();
+        let scale = (area.width() / ts.x).min(area.height() / ts.y);
+        p.image(tex.id(), Rect::from_center_size(area.center(), ts * scale), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    } else { icons::paint(&p, area.shrink(5.0), Icon::Page, theme::TEXT_DIM); }
+    let limit = ((rect.width() - 350.0) / 6.5).max(16.0) as usize;
+    p.text(pos2(rect.left() + 56.0, rect.center().y), egui::Align2::LEFT_CENTER, ellipsize(&recent.name, limit), egui::FontId::new(12.0, theme::medium()), theme::TEXT);
+    let extension = recent.path.extension().unwrap_or_default().to_string_lossy().to_uppercase();
+    p.text(pos2(rect.right() - 255.0, rect.center().y), egui::Align2::LEFT_CENTER, extension, egui::FontId::proportional(10.0), theme::TEXT_DIM);
+    p.text(pos2(rect.right() - 175.0, rect.center().y), egui::Align2::LEFT_CENTER, relative(recent.modified), egui::FontId::proportional(11.0), theme::TEXT_DIM);
+    resp.on_hover_text(recent.path.display().to_string())
 }
 
 fn relative(t: SystemTime) -> String {
@@ -738,6 +759,11 @@ pub fn apply(app: &mut Studio, action: Action) {
                 Err(e) => (false, format!("Gagal menghapus: {e}")),
             });
             app.home.refresh();
+        }
+        Action::Preset(i) => {
+            if let Some(p) = app.home.presets.get(i).cloned() {
+                crate::preset::open(app, p);
+            }
         }
         Action::Create(t, id, l) => match crate::bps::create(&mut app.session, t, &id, &l) {
             Ok(warn) => {
@@ -813,4 +839,34 @@ fn safe_name(title: &str) -> String {
     let s: String = title.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { ' ' }).collect();
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if s.is_empty() { "Publikasi".into() } else { s.chars().take(80).collect() }
+}
+
+#[cfg(test)]
+mod interaction_tests {
+    use super::*;
+    #[test]
+    fn recent_rows_do_not_move_when_hover_actions_appear() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut home = Home { visible: true, recent: (1..=3).map(|i| Recent {
+            path: PathBuf::from(format!("document-{i}.pubstat")), name: format!("Dokumen {i}"),
+            modified: SystemTime::UNIX_EPOCH, thumb: Some(None),
+        }).collect(), confirm_delete: None, dialog: None, filter: Filter::All, presets: Vec::new(), pending: None };
+        let mut positions = Vec::new();
+        let mut hover = None;
+        for pass in 0..6 {
+            let events = if pass == 3 { vec![egui::Event::PointerMoved(hover.unwrap())] }
+                else if pass == 5 { vec![egui::Event::PointerGone] } else { vec![] };
+            let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0,800.0))), events, ..Default::default() }, |ui| { home.main(ui); });
+            for shape in &output.shapes {
+                if let egui::epaint::Shape::Text(t) = &shape.shape {
+                    if t.galley.text() == "Dokumen 2" { hover = Some(t.pos + vec2(10.0, 4.0)); }
+                    if pass >= 2 && t.galley.text() == "Dokumen 3" { positions.push(t.pos); }
+                }
+            }
+            output.textures_delta.clear();
+        }
+        assert_eq!(positions.len(), 4);
+        assert!(positions.iter().all(|p| p.distance(positions[0]) < 0.1), "Hover menggeser baris: {positions:?}");
+    }
 }

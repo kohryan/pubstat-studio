@@ -28,6 +28,8 @@ pub struct Canvas {
     /// Snap ke panduan/tepi halaman/margin, grid dokumen, panduan cerdas (Tampilan › …).
     pub snap: tataletak_tools::SnapView,
     pub show_grid: bool,
+    /// Penggaris atas dan kiri (Tampilan › Penggaris, ⌘R).
+    pub show_rulers: bool,
     /// Piksel render terakhir (untuk pipet) dan tampilan saat dirender (untuk geser/zoom mulus).
     pixels: Vec<u8>,
     px_size: (u32, u32),
@@ -54,6 +56,7 @@ impl Default for Canvas {
             pick_color: false,
             snap: tataletak_tools::SnapView::FACTORY,
             show_grid: false,
+            show_rulers: true,
             pixels: Vec::new(),
             px_size: (0, 0),
             rendered_view: (1.0, Vec2::ZERO),
@@ -81,10 +84,14 @@ impl Canvas {
     }
     /// Gulir dan perbesar agar persegi kanvas `r` tampil utuh.
     pub fn show_rect(&mut self, r: tataletak_geom::Rect) {
+        if !self.rect.is_positive() {
+            return;
+        }
         let avail = self.rect.size() - vec2(80.0, 80.0);
         self.zoom = ((avail.x as f64 / r.width().max(1.0)).min(avail.y as f64 / r.height().max(1.0))).clamp(0.05, 8.0);
         let c = pos2(((r.x0 + r.x1) / 2.0 * self.zoom) as f32, ((r.y0 + r.y1) / 2.0 * self.zoom) as f32);
         self.pan = self.rect.size() / 2.0 - c.to_vec2();
+        self.fit_pending = false;
     }
     pub fn set_zoom_centered(&mut self, z: f64) {
         let c = self.rect.center();
@@ -112,6 +119,77 @@ impl Canvas {
         let top = (first.bounds.y0 * self.zoom) as f32;
         self.pan = vec2(self.rect.width() / 2.0 - cx, 40.0 - top);
         self.fit_pending = false;
+    }
+    /// Batasi geser seperti InDesign: halaman pertama tidak bisa turun melewati tengah kanvas
+    /// dan halaman terakhir tidak bisa naik melewati tengah (begitu juga ke kiri/kanan), jadi
+    /// dokumen tidak hilang karena digulir tanpa batas.
+    fn pan_limits(&self, layout: &CanvasLayout) -> Option<(Vec2, Vec2)> {
+        let first = layout.slots.first()?;
+        let mut b = first.bounds;
+        for s in &layout.slots {
+            b = b.union(s.bounds);
+        }
+        let z = self.zoom as f32;
+        let center = self.rect.size() * 0.5;
+        Some((center - vec2(b.x1 as f32, b.y1 as f32) * z, center - vec2(b.x0 as f32, b.y0 as f32) * z))
+    }
+
+    fn scrollbars(&mut self, ui: &egui::Ui, outer: Rect, min: Vec2, max: Vec2) {
+        let view = self.rect;
+        let painter = ui.painter_at(outer);
+        painter.rect_filled(Rect::from_min_max(pos2(view.right(), outer.top()), outer.max), 0.0, theme::BG_BAR);
+        painter.rect_filled(Rect::from_min_max(pos2(outer.left(), view.bottom()), outer.max), 0.0, theme::BG_BAR);
+        let tracks = [
+            Rect::from_min_max(pos2(view.left(), view.bottom()), pos2(view.right(), outer.bottom())),
+            Rect::from_min_max(pos2(view.right(), view.top()), pos2(outer.right(), view.bottom())),
+        ];
+        for (axis, track) in tracks.into_iter().enumerate() {
+            let length = track.size()[axis];
+            let range = max[axis] - min[axis];
+            let thumb_len = (length * length / (length + range)).max(18.0).min(length);
+            let travel = length - thumb_len;
+            let thumb_start = |pan: f32| {
+                track.min[axis] + travel * ((max[axis] - pan) / range.max(f32::EPSILON)).clamp(0.0, 1.0)
+            };
+            let id = ui.make_persistent_id(("canvas-scrollbar", axis));
+            let response = ui.interact(track, id, Sense::click_and_drag());
+            let button = egui::PointerButton::Primary;
+            let start = thumb_start(self.pan[axis]);
+            if response.drag_started_by(button) {
+                let grab = ui.input(|i| i.pointer.press_origin())
+                    .map(|p| p[axis] - start)
+                    .filter(|offset| (0.0..=thumb_len).contains(offset));
+                ui.data_mut(|d| {
+                    d.remove::<f32>(id);
+                    if let Some(offset) = grab {
+                        d.insert_temp(id, offset);
+                    }
+                });
+            }
+            let dragging = response.dragged_by(button);
+            let released = response.drag_stopped_by(button);
+            let grab = ui.data(|d| d.get_temp::<f32>(id));
+            if let Some(p) = response.interact_pointer_pos() {
+                if let Some(offset) = grab.filter(|_| travel > 0.0 && (dragging || released)) {
+                    let fraction = ((p[axis] - offset - track.min[axis]) / travel).clamp(0.0, 1.0);
+                    self.pan[axis] = max[axis] - range * fraction;
+                } else if response.clicked() {
+                    if p[axis] < start {
+                        self.pan[axis] = (self.pan[axis] + length).min(max[axis]);
+                    } else if p[axis] > start + thumb_len {
+                        self.pan[axis] = (self.pan[axis] - length).max(min[axis]);
+                    }
+                }
+            }
+            if !dragging && grab.is_some() {
+                ui.data_mut(|d| d.remove::<f32>(id));
+            }
+            let mut thumb = track;
+            thumb.min[axis] = thumb_start(self.pan[axis]);
+            thumb.max[axis] = thumb.min[axis] + thumb_len;
+            let alpha = if response.hovered() || dragging && grab.is_some() { 1.0 } else { 0.68 };
+            painter.rect_filled(thumb.shrink(2.0), 4.0, theme::TEXT_DIM.gamma_multiply(alpha));
+        }
     }
     fn view(&self) -> ViewInfo {
         ViewInfo { snap: self.snap, ..ViewInfo::at_zoom(self.zoom) }
@@ -168,14 +246,37 @@ fn cursor_icon(c: tataletak_tools::Cursor) -> egui::CursorIcon {
     }
 }
 
+/// Tebal penggaris (pt layar).
+const RULER: f32 = 17.0;
+const SCROLLBAR: f32 = 12.0;
+
 pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
-    let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    let outer = Rect::from_min_size(ui.cursor().min, ui.available_size());
+    // Bingkai pertama bisa memakai layar sementara egui (10.000 pt) sebelum ukuran jendela
+    // diketahui: lewati, agar tekstur tidak melebihi batas GPU dan "sesuaikan" tidak salah ukur.
+    let max_side = 8000.0 / ui.ctx().pixels_per_point();
+    if outer.width() > max_side || outer.height() > max_side {
+        ui.ctx().request_repaint();
+        return;
+    }
+    let rs = if app.canvas.show_rulers && app.session.active().is_some() { RULER } else { 0.0 };
+    let scrollbar = if app.session.active().is_some() { SCROLLBAR } else { 0.0 };
+    let full = Rect::from_min_max(outer.min, outer.max - Vec2::splat(scrollbar));
+    let rect = Rect::from_min_max(full.min + vec2(rs, rs), full.max);
+    if !rect.is_positive() {
+        return;
+    }
+    let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+
     app.canvas.widget_id = Some(resp.id);
     app.canvas.rect = rect;
     let ctx = ui.ctx().clone();
     let layout = app.session.layout();
     // Sesuaikan tampilan hanya setelah area kanvas punya ukuran nyata.
-    if app.canvas.fit_pending && rect.width() > 50.0 && rect.height() > 50.0 && !layout.slots.is_empty() {
+    // (Beberapa bingkai pertama: skala antarmuka baru berlaku, ukuran kanvas belum tetap.)
+    if ui.ctx().cumulative_frame_nr() < 3 && app.canvas.fit_pending {
+        ui.ctx().request_repaint();
+    } else if app.canvas.fit_pending && rect.width() > 50.0 && rect.height() > 50.0 && !layout.slots.is_empty() {
         app.canvas.fit(&layout);
     }
     let Some(st) = app.session.active() else { return };
@@ -183,6 +284,39 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
     let uid = st.uid;
     let revision = st.revision;
     let selection = st.selection.clone();
+
+    let mods = ui.input(|i| i.modifiers);
+    let space = ui.input(|i| i.key_down(egui::Key::Space)) && !app.canvas.text_mode;
+    let hand = app.session.tool_id() == "hand" || space || ui.input(|i| i.pointer.middle_down());
+    let zoom_tool = app.session.tool_id() == "zoom";
+    let pos = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
+    // Gulir = geser, ⌘/Ctrl + gulir atau cubit = zoom.
+    if resp.hovered() {
+        let (scroll, zoom_delta, hover) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+        if zoom_delta != 1.0
+            && let Some(at) = hover
+        {
+            let z = app.canvas.zoom * zoom_delta as f64;
+            app.canvas.zoom_at(z, at);
+        } else {
+            app.canvas.pan += scroll;
+        }
+    }
+    app.canvas.panning = hand && resp.dragged();
+    if app.canvas.panning {
+        app.canvas.pan += resp.drag_delta();
+    } else if !hand && zoom_tool && resp.clicked()
+        && let Some(p) = pos
+    {
+        let f = if mods.alt { 0.5 } else { 2.0 };
+        app.canvas.zoom_at(app.canvas.zoom * f, p);
+    }
+    if let Some((min, max)) = app.canvas.pan_limits(&layout) {
+        if !app.canvas.fit_pending {
+            app.canvas.pan = app.canvas.pan.clamp(min, max);
+        }
+        app.canvas.scrollbars(ui, outer, min, max);
+    }
 
     // --- render isi dokumen (hanya bila tampilan atau dokumen berubah)
     let ppp = ctx.pixels_per_point();
@@ -482,42 +616,24 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
     }
 
     // --- masukan
-    let mods = ui.input(|i| i.modifiers);
-    let space = ui.input(|i| i.key_down(egui::Key::Space)) && !app.canvas.text_mode;
-    let hand = app.session.tool_id() == "hand" || space || ui.input(|i| i.pointer.middle_down());
-    if resp.clicked() || resp.drag_started() {
+    // Tekan dan lepas bisa tiba pada frame yang sama; press_origin milik egui sudah kosong
+    // setelah lepas, jadi titik awal harus dibaca dari event aslinya.
+    let press_event = ui.input(|i| i.events.iter().find_map(|e| match e {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers } => Some((*pos, *modifiers)),
+        _ => None,
+    })).filter(|(p, _)| rect.contains(*p) && p.x < rect.right() && p.y < rect.bottom() && ctx.layer_id_at(*p) == Some(resp.layer_id));
+    let press = press_event.map(|(p, _)| p);
+    if press.is_some() || resp.clicked() || resp.drag_started() {
         resp.request_focus();
     }
-    // Gulir = geser, ⌘/Ctrl + gulir atau cubit = zoom.
-    if resp.hovered() {
-        let (scroll, zoom_delta, hover) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
-        if zoom_delta != 1.0
-            && let Some(at) = hover
-        {
-            let z = app.canvas.zoom * zoom_delta as f64;
-            app.canvas.zoom_at(z, at);
-        } else if scroll != Vec2::ZERO {
-            app.canvas.pan += scroll;
-        }
-    }
-    let pos = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
     if hand {
-        if resp.dragged() {
-            app.canvas.pan += resp.drag_delta();
-            app.canvas.panning = true;
-        } else {
-            app.canvas.panning = false;
+        if resp.hovered() || resp.dragged() {
+            ctx.set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
         }
-        ctx.set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
-    } else if app.session.tool_id() == "zoom" {
-        if resp.clicked()
-            && let Some(p) = pos
-        {
-            let f = if mods.alt { 0.5 } else { 2.0 };
-            let z = app.canvas.zoom * f;
-            app.canvas.zoom_at(z, p);
+    } else if zoom_tool {
+        if resp.hovered() {
+            ctx.set_cursor_icon(if mods.alt { egui::CursorIcon::ZoomOut } else { egui::CursorIcon::ZoomIn });
         }
-        ctx.set_cursor_icon(if mods.alt { egui::CursorIcon::ZoomOut } else { egui::CursorIcon::ZoomIn });
     } else if app.canvas.pick_color {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
         if let Some(p) = pos {
@@ -539,7 +655,7 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
         }
     } else if app.canvas.textbox && !app.canvas.text_mode {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-        if let Some(o) = ui.input(|i| if i.pointer.primary_pressed() { i.pointer.press_origin() } else { None }).filter(|o| rect.contains(*o)) {
+        if let Some(o) = press {
             app.canvas.tb_origin = Some(o);
         }
         if let (Some(o), Some(p)) = (app.canvas.tb_origin, pos) {
@@ -552,7 +668,7 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
         }
     } else if let Some(p) = pos {
         let cp = app.canvas.to_canvas(p);
-        let m = mods_of(mods, space);
+        let m = mods_of(press_event.map_or(mods, |(_, m)| m), space);
         let view = app.canvas.view();
         let send_at = |app: &mut Studio, kind: PointerKind, clicks: u8, at: Point| {
             let ev = PointerEvent { kind, pos: at, mods: m, clicks };
@@ -563,14 +679,15 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
         let send = |app: &mut Studio, kind: PointerKind, clicks: u8| send_at(app, kind, clicks, cp);
         // Tekan dikirim sekali, tepat di titik tekan (bukan setelah mouse bergeser melewati ambang
         // seret), agar pegangan ubah-ukuran/putar yang kecil tetap kena.
-        let press = ui.input(|i| if i.pointer.primary_pressed() { i.pointer.press_origin() } else { None }).filter(|o| rect.contains(*o) && resp.hovered());
         let primary_drag = resp.dragged_by(egui::PointerButton::Primary);
         if resp.double_clicked() {
             send(app, PointerKind::DoubleClick, 2);
         } else if let Some(origin) = press {
             let at = app.canvas.to_canvas(origin);
             send_at(app, PointerKind::Down, 1, at);
-        } else if primary_drag {
+        }
+        let fast_drag = press.is_some_and(|origin| origin.distance(p) > ctx.options(|o| o.input_options.max_click_dist));
+        if primary_drag || resp.drag_stopped_by(egui::PointerButton::Primary) || fast_drag {
             send(app, PointerKind::Drag, 0);
         }
         if resp.drag_stopped_by(egui::PointerButton::Primary) || resp.clicked() {
@@ -612,14 +729,15 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
         ui.painter().rect_filled(r, 15.0, theme::ACCENT);
         ui.painter().text(r.left_center() + vec2(16.0, 0.0), egui::Align2::LEFT_CENTER, "Mengedit halaman induk — berlaku di semua halaman", egui::FontId::proportional(12.5), egui::Color32::WHITE);
         let br = egui::Rect::from_min_size(egui::pos2(r.right() - 74.0, r.top() + 4.0), vec2(66.0, 22.0));
-        if ui.put(br, egui::Button::new(egui::RichText::new("Selesai").strong()).fill(egui::Color32::from_white_alpha(40)).corner_radius(11)).clicked() {
+        if ui.put(br, egui::Button::new(egui::RichText::new("Selesai").strong().family(crate::theme::bold())).fill(egui::Color32::from_white_alpha(40)).corner_radius(11)).clicked() {
             crate::design::edit_parent(app, None);
         }
     }
 
     // Ketikan ke alat teks.
     app.canvas.text_mode = app.session.wants_text();
-    if resp.has_focus() || app.canvas.text_mode {
+    // Seleksi teks tetap aktif saat mengisi properti; hanya pemilik fokus menerima ketikan.
+    if resp.has_focus() {
         let events = ui.input(|i| i.events.clone());
         let view = app.canvas.view();
         for e in events {
@@ -627,11 +745,16 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
                 egui::Event::Text(t) if app.canvas.text_mode && !mods.command => {
                     app.run("text.insert", json!({ "text": t }));
                 }
+                egui::Event::Key { key: egui::Key::A, pressed: true, modifiers, .. } if modifiers.command => {
+                    app.run("edit.selectAll", json!({}));
+                }
                 egui::Event::Key { key, pressed: true, modifiers, .. } => {
                     if let Some(k) = tool_key(key)
-                        && (app.canvas.text_mode || matches!(k, ToolKey::Escape | ToolKey::Up | ToolKey::Down | ToolKey::Left | ToolKey::Right))
+                        && (app.canvas.text_mode || matches!(k, ToolKey::Escape | ToolKey::Up | ToolKey::Down | ToolKey::Left | ToolKey::Right | ToolKey::Backspace | ToolKey::Delete))
                     {
-                        let _ = app.session.tool_key(k, mods_of(modifiers, false), view);
+                        if let Err(e) = app.session.tool_key(k, mods_of(modifiers, false), view) {
+                            app.status = Some((false, e.to_string()));
+                        }
                     }
                 }
                 _ => {}
@@ -642,6 +765,9 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
             ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
             resp.request_focus();
         }
+    }
+    if rs > 0.0 {
+        rulers(app, ui, full, &layout, &doc);
     }
 }
 
@@ -701,7 +827,7 @@ fn context_menu(app: &mut Studio, ui: &mut egui::Ui) {
         ui.close();
     }
     if item(ui, "Tempel", "⌘V", true) {
-        app.paste(None);
+        app.request_paste(ui.ctx());
         ui.close();
     }
     if item(ui, "Duplikat", "", has_sel) {
@@ -798,11 +924,294 @@ fn create_text_box(app: &mut Studio, a: Pos2, b: Pos2) {
         tataletak_doc::SpreadRef::Doc(i) => json!(i),
         tataletak_doc::SpreadRef::Parent(i) => json!({ "kind": "parent", "index": i }),
     };
-    let Some(r) = app.run("frame.create", json!({ "spread": spread, "rect": [x0, y0, x1, y1], "content": "text" })) else { return };
+    let Some(r) = app.run("frame.create", json!({ "spread": spread, "rect": [x0, y0, x1, y1], "content": "text", "label": "pubstat:textbox" })) else { return };
     app.session.set_tool("type");
     app.canvas.textbox = false;
     if app.run("text.placeCaret", json!({ "frame": r["id"], "point": [x0 + 2.0, y0 + 2.0] })).is_some() {
         app.status = Some((true, "Kotak teks dibuat — ketik sekarang. Tarik pegangannya (alat Pilih) untuk mengubah ukuran; port kanan bawah untuk menyambung.".into()));
+    }
+}
+
+#[cfg(test)]
+mod editing_tests {
+    use super::*;
+    use eframe::App;
+    use egui::{Event, Key, Modifiers, PointerButton, RawInput};
+
+    struct Editor {
+        ctx: egui::Context,
+        app: Studio,
+        frame: eframe::Frame,
+        story: tataletak_doc::StoryId,
+        start: usize,
+        time: f64,
+        discard: bool,
+    }
+
+    impl Editor {
+        fn new() -> Self {
+            Self::from_source(None)
+        }
+
+        fn from_source(source: Option<&std::path::Path>) -> Self {
+            crate::fonts::register();
+            let ctx = egui::Context::default();
+            crate::theme::apply(&ctx);
+            let mut word = craft_wordmodel::Document::default();
+            word.body = vec![std::sync::Arc::new(craft_wordmodel::Block::Para(craft_wordmodel::para::Paragraph::with_text(
+                "©BPS Provinsi Jawa Timur", Default::default(),
+            )))];
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("pubstat-input-{}-{serial}.docx", std::process::id()));
+            std::fs::write(&path, craft_docx::write(&word).unwrap()).unwrap();
+            let mut session = tataletak_engine::Session::new();
+            crate::word::open(&mut session, source.unwrap_or(&path)).unwrap();
+            std::fs::remove_file(path).unwrap();
+            let needle = if source.is_some() { "BPS Provinsi Jawa Timur" } else { "©BPS" };
+            let story = session.active().unwrap().doc.stories.values().find(|s| s.text.contains(needle)).unwrap().id;
+            let start = session.active().unwrap().doc.stories[&story].text.find(needle).unwrap();
+            session.set_tool("type");
+            let mut home = crate::home::Home::new();
+            home.visible = false;
+            let app = Studio {
+                session, canvas: Canvas::default(), home, panel: crate::panels::Panel::Color,
+                fonts: vec!["Lato".into()], status: None, identity: Default::default(), tabs: Default::default(), book: Default::default(),
+            };
+            let mut e = Self { ctx, app, frame: eframe::Frame::_new_kittest(), story, start, time: 0.0, discard: false };
+            e.tick(vec![]);
+            e.tick(vec![]);
+            e.app.canvas.fit_pending = false;
+            e.app.canvas.zoom = 3.47;
+            e.app.canvas.pan = vec2(40.0, 40.0);
+            e.tick(vec![]);
+            let p = e.point("©B".len());
+            e.app.canvas.pan += pos2(400.0, 400.0) - p;
+            e.tick(vec![]);
+            e
+        }
+
+        fn tick(&mut self, events: Vec<Event>) -> egui::FullOutput {
+            self.time += 0.1;
+            let mut output = self.ctx.run_ui(RawInput {
+                events, time: Some(self.time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1480.0, 920.0))),
+                ..Default::default()
+            }, |ui| {
+                self.app.ui(ui, &mut self.frame);
+                if self.discard && ui.ctx().current_pass_index() == 0 {
+                    ui.ctx().request_discard("uji input saat layout memerlukan dua pass");
+                }
+            });
+            output.textures_delta.clear();
+            output
+        }
+
+        fn point(&self, pos: usize) -> Pos2 {
+            let st = self.app.session.active().unwrap();
+            let cs = self.app.session.cache.get(&st.doc, self.story, None);
+            let (fi, x, y, asc, _) = tataletak_compose::caret(&cs, self.start + pos).unwrap();
+            let id = cs.frames[fi].frame;
+            let loc = st.doc.find(id).unwrap();
+            let it = st.doc.item(id).unwrap();
+            let layout = self.app.session.layout();
+            let a = layout.slot(loc.spread).unwrap().xf * st.doc.parent_xf(&loc) * st.doc.text_xf(it);
+            self.app.canvas.to_screen(a * Point::new(x, y - asc * 0.4))
+        }
+
+        fn pointer(&mut self, p: Pos2, pressed: bool) {
+            assert!(self.app.canvas.rect.contains(p), "titik uji {p:?} di luar kanvas {:?}", self.app.canvas.rect);
+            self.tick(vec![Event::PointerMoved(p), Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+        }
+
+        fn key(&mut self, key: Key) -> egui::FullOutput {
+            self.tick(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }])
+        }
+
+        fn text(&self) -> &str { &self.app.session.active().unwrap().doc.stories[&self.story].text[self.start..] }
+    }
+
+    #[test]
+    fn canvas_scrollbars_follow_navigation_and_drag_to_document_edges() {
+        let mut e = Editor::new();
+        let view = e.app.canvas.rect;
+        let layout = e.app.session.layout();
+        let (min, max) = e.app.canvas.pan_limits(&layout).unwrap();
+        let selection = e.app.session.active().unwrap().selection.clone();
+        let revision = e.app.session.active().unwrap().revision;
+        let thumb = |output: &egui::FullOutput, axis: usize| {
+            let cross = 1 - axis;
+            output.shapes.iter().find_map(|shape| {
+                let egui::Shape::Rect(r) = &shape.shape else { return None };
+                ([theme::TEXT_DIM, theme::TEXT_DIM.gamma_multiply(0.68)].contains(&r.fill)
+                    && r.rect.min[cross] > view.max[cross]
+                    && r.rect.max[cross] < view.max[cross] + SCROLLBAR
+                    && shape.clip_rect.contains_rect(r.rect)).then_some(r.rect)
+            }).expect("scrollbar terlihat di luar kanvas")
+        };
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        for axis in 0..2 {
+            let start = thumb(&e.tick(vec![]), axis).center();
+            let mut end = start;
+            end[axis] = view.max[axis] + 20.0;
+            let unchanged = e.app.canvas.pan[1 - axis];
+            e.tick(vec![Event::PointerMoved(start), button(start, true)]);
+            e.tick(vec![Event::PointerMoved(end)]);
+            let output = e.tick(vec![button(end, false)]);
+            assert!((e.app.canvas.pan[axis] - min[axis]).abs() < 0.01);
+            assert_eq!(e.app.canvas.pan[1 - axis], unchanged);
+            assert!((thumb(&output, axis).max[axis] - (view.max[axis] - 2.0)).abs() < 0.01);
+
+            let mut track_start = start;
+            track_start[axis] = view.min[axis] + 4.0;
+            e.tick(vec![Event::PointerMoved(track_start), button(track_start, true)]);
+            e.tick(vec![button(track_start, false)]);
+            assert_eq!(e.app.canvas.pan[axis], (min[axis] + view.size()[axis]).min(max[axis]));
+        }
+        assert_eq!(e.app.session.active().unwrap().selection, selection);
+        assert_eq!(e.app.session.active().unwrap().revision, revision);
+
+        e.app.canvas.pan = (min + max) * 0.5;
+        let before = e.tick(vec![Event::PointerMoved(view.center())]);
+        let scrolled = e.tick(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point, delta: vec2(-180.0, -180.0), phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Trackpad, modifiers: Modifiers::NONE,
+        }]);
+        let zoomed = e.tick(vec![Event::Zoom(2.0)]);
+        for axis in 0..2 {
+            let before = thumb(&before, axis);
+            let scrolled = thumb(&scrolled, axis);
+            let zoomed = thumb(&zoomed, axis);
+            assert!(scrolled.min[axis] > before.min[axis]);
+            assert!(zoomed.size()[axis] < scrolled.size()[axis]);
+        }
+    }
+
+    #[test]
+    fn imported_word_click_backspace_and_typing_redraw_immediately() {
+        let mut e = Editor::new();
+        let p = e.point("©B".len());
+        e.pointer(p, true);
+        e.pointer(p, false);
+        assert_eq!(e.ctx.memory(|m| m.focused()), e.app.canvas.widget_id);
+        assert_eq!(e.app.session.active().unwrap().selection.text.unwrap().focus, "©B".len());
+        let output = e.key(Key::Backspace);
+        assert!(e.text().starts_with("©PS"), "{}", e.text());
+        assert_eq!(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay, std::time::Duration::ZERO, "hapus harus segera digambar ulang");
+        e.tick(vec![Event::Text("B".into())]);
+        assert!(e.text().starts_with("©BPS"));
+    }
+
+    #[test]
+    fn imported_word_drag_selection_can_be_deleted() {
+        let mut e = Editor::new();
+        let p = e.point("©".len());
+        e.pointer(p, true);
+        e.pointer(p, false);
+        e.tick(vec![]); // Bilah kontrol teks sudah mendapat ukuran akhirnya.
+        let (a, b) = (e.point("©".len()), e.point("©BPS".len()));
+        e.time += 1.0;
+        e.pointer(a, true);
+        e.tick(vec![Event::PointerMoved(b)]);
+        e.pointer(b, false);
+        assert_eq!(e.app.session.active().unwrap().selection.text.unwrap().range(), "©".len().."©BPS".len());
+        e.key(Key::Delete);
+        assert!(e.text().starts_with("© Provinsi"), "{}", e.text());
+    }
+
+    #[test]
+    fn text_input_and_backspace_are_not_repeated_by_layout_passes() {
+        let mut e = Editor::new();
+        let p = e.point("©B".len());
+        e.pointer(p, true);
+        e.pointer(p, false);
+        e.tick(vec![]);
+        e.discard = true;
+        e.tick(vec![Event::Text("X".into())]);
+        assert!(e.text().starts_with("©BXPS"), "ketikan harus masuk sekali: {}", e.text());
+        e.key(Key::Backspace);
+        assert!(e.text().starts_with("©BPS"), "Backspace harus berjalan sekali: {}", e.text());
+    }
+
+    #[test]
+    fn fast_drag_in_one_frame_selects_text_before_delete() {
+        let mut e = Editor::new();
+        let p = e.point("©".len());
+        e.pointer(p, true);
+        e.pointer(p, false);
+        e.tick(vec![]);
+        e.time += 1.0;
+        let (a, b) = (e.point("©".len()), e.point("©BPS".len()));
+        e.tick(vec![
+            Event::PointerMoved(a),
+            Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerMoved(b),
+            Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+        ]);
+        assert_eq!(e.app.session.active().unwrap().selection.text.unwrap().range(), "©".len().."©BPS".len());
+        e.key(Key::Backspace);
+        assert!(e.text().starts_with("© Provinsi"), "{}", e.text());
+    }
+
+    #[test]
+    fn click_and_backspace_in_one_frame_delete_text_not_its_frame() {
+        let mut e = Editor::new();
+        let p = e.point("©B".len());
+        let frames = e.app.session.active().unwrap().doc.stories[&e.story].frames.clone();
+        e.tick(vec![
+            Event::PointerMoved(p),
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE },
+        ]);
+        assert!(e.text().starts_with("©PS"), "{}", e.text());
+        assert!(frames.iter().all(|id| e.app.session.active().unwrap().doc.item(*id).is_some()));
+    }
+
+    #[test]
+    fn object_selection_still_supports_backspace() {
+        let mut e = Editor::new();
+        e.app.session.set_tool("selection");
+        let p = e.point("©B".len());
+        let frame = e.app.session.active().unwrap().doc.stories[&e.story].frames[0];
+        e.tick(vec![
+            Event::PointerMoved(p),
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE },
+        ]);
+        assert!(e.app.session.active().unwrap().doc.item(frame).is_none());
+    }
+
+    #[test]
+    fn fast_click_select_all_and_backspace_only_clear_text() {
+        let mut e = Editor::new();
+        let p = e.point("©B".len());
+        let frame = e.app.session.active().unwrap().doc.stories[&e.story].frames[0];
+        e.tick(vec![
+            Event::PointerMoved(p),
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND },
+            Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND },
+        ]);
+        assert!(e.text().is_empty(), "Pilih semua harus mengikuti klik teks: {}", e.text());
+        assert!(e.app.session.active().unwrap().doc.item(frame).is_some());
+    }
+
+    #[test]
+    fn real_catalogue_copyright_can_be_selected_and_deleted() {
+        let source = std::path::Path::new("/Users/kohryan/Documents/BPS/word/2 katalog (1).docx");
+        if !source.exists() { return; }
+        let mut e = Editor::from_source(Some(source));
+        let p = e.point("B".len());
+        e.pointer(p, true);
+        e.pointer(p, false);
+        assert_eq!(e.ctx.memory(|m| m.focused()), e.app.canvas.widget_id);
+        let sel = e.app.session.active().unwrap().selection.text.unwrap();
+        assert_eq!(sel.story, e.story);
+        assert_eq!(sel.focus, e.start + "B".len());
+        e.key(Key::Backspace);
+        assert!(e.text().starts_with("PS"), "{}", e.text());
     }
 }
 
@@ -826,4 +1235,93 @@ pub fn sample(cv: &Canvas, p: Pos2) -> Option<[u8; 3]> {
     let px = cv.pixels.get(i..i + 4)?;
     let a = px[3].max(1) as f32 / 255.0;
     Some([px[0], px[1], px[2]].map(|c| (c as f32 / a).round().min(255.0) as u8))
+}
+
+/// Penggaris atas dan kiri seperti InDesign: satuan cm, titik nol di pojok kiri atas halaman di
+/// bawah penunjuk (atau halaman paling tengah), dengan penanda posisi penunjuk.
+fn rulers(app: &Studio, ui: &egui::Ui, full: Rect, layout: &tataletak_tools::CanvasLayout, doc: &tataletak_doc::Document) {
+    let cv = &app.canvas;
+    let painter = ui.painter_at(full);
+    let top = Rect::from_min_max(full.min, pos2(full.right(), full.top() + RULER));
+    let left = Rect::from_min_max(full.min, pos2(full.left() + RULER, full.bottom()));
+    let bg = theme::BG_BAR;
+    painter.rect_filled(top, 0.0, bg);
+    painter.rect_filled(left, 0.0, bg);
+    painter.line_segment([pos2(full.left(), top.bottom() - 0.5), pos2(full.right(), top.bottom() - 0.5)], Stroke::new(1.0, theme::LINE));
+    painter.line_segment([pos2(left.right() - 0.5, full.top()), pos2(left.right() - 0.5, full.bottom())], Stroke::new(1.0, theme::LINE));
+    // Halaman acuan: di bawah penunjuk, atau yang terdekat ke tengah kanvas.
+    let hover = ui.input(|i| i.pointer.hover_pos()).filter(|p| full.contains(*p));
+    let probe = hover.unwrap_or(cv.rect.center());
+    let mut best: Option<(f32, Pos2)> = None;
+    for slot in &layout.slots {
+        let Some(spread) = doc.spread(slot.spread) else { continue };
+        for page in &spread.pages {
+            let a = slot.xf * Affine::translate((page.x, 0.0));
+            let p0 = cv.to_screen(a * Point::new(0.0, 0.0));
+            let p1 = cv.to_screen(a * Point::new(page.width, page.height));
+            let r = Rect::from_two_pos(p0, p1);
+            let d = if r.contains(probe) { 0.0 } else { r.distance_sq_to_pos(probe) };
+            if best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, p0));
+            }
+        }
+    }
+    let origin = best.map_or(cv.rect.min, |b| b.1);
+    // Jarak garis utama: 1, 2, 5, 10 … cm, minimal ±56 pt layar.
+    let px_per_cm = (28.346_456_7 * cv.zoom) as f32;
+    let major = [0.1f32, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0].into_iter().find(|m| m * px_per_cm >= 56.0).unwrap_or(100.0);
+    let subs = if (major * px_per_cm) / 10.0 >= 5.0 { 10 } else if (major * px_per_cm) / 5.0 >= 5.0 { 5 } else { 2 };
+    let step = major * px_per_cm / subs as f32;
+    let tick = theme::TEXT_DIM.gamma_multiply(0.75);
+    let font = egui::FontId::proportional(9.0);
+    let label = |v: f32| {
+        let v = (v * 100.0).round() / 100.0;
+        if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") }
+    };
+    // Horizontal.
+    let first = ((top.left() + RULER - origin.x) / step).floor() as i64;
+    let last = ((top.right() - origin.x) / step).ceil() as i64;
+    for k in first..=last.min(first + 4000) {
+        let x = origin.x + k as f32 * step;
+        if x < top.left() + RULER {
+            continue;
+        }
+        let is_major = k.rem_euclid(subs as i64) == 0;
+        let half = subs == 10 && k.rem_euclid(5) == 0;
+        let h = if is_major { RULER } else if half { RULER * 0.45 } else { RULER * 0.25 };
+        painter.line_segment([pos2(x, top.bottom() - h), pos2(x, top.bottom())], Stroke::new(1.0, tick));
+        if is_major {
+            painter.text(pos2(x + 2.5, top.top() + 1.0), egui::Align2::LEFT_TOP, label(k as f32 / subs as f32 * major), font.clone(), theme::TEXT_DIM);
+        }
+    }
+    // Vertikal: angka ditulis tegak (diputar), seperti InDesign.
+    let first = ((left.top() + RULER - origin.y) / step).floor() as i64;
+    let last = ((left.bottom() - origin.y) / step).ceil() as i64;
+    for k in first..=last.min(first + 4000) {
+        let y = origin.y + k as f32 * step;
+        if y < left.top() + RULER {
+            continue;
+        }
+        let is_major = k.rem_euclid(subs as i64) == 0;
+        let half = subs == 10 && k.rem_euclid(5) == 0;
+        let w = if is_major { RULER } else if half { RULER * 0.45 } else { RULER * 0.25 };
+        painter.line_segment([pos2(left.right() - w, y), pos2(left.right(), y)], Stroke::new(1.0, tick));
+        if is_major {
+            let galley = painter.layout_no_wrap(label(k as f32 / subs as f32 * major), font.clone(), theme::TEXT_DIM);
+            painter.add(egui::epaint::TextShape::new(pos2(left.left() + 1.0, y + 2.5 + galley.size().x), galley, theme::TEXT_DIM).with_angle(-std::f32::consts::FRAC_PI_2));
+        }
+    }
+    // Pojok dan penanda penunjuk.
+    painter.rect_filled(Rect::from_min_size(full.min, vec2(RULER, RULER)), 0.0, bg);
+    painter.line_segment([pos2(full.left() + 4.0, full.top() + RULER / 2.0), pos2(full.left() + RULER - 4.0, full.top() + RULER / 2.0)], Stroke::new(1.0, tick));
+    painter.line_segment([pos2(full.left() + RULER / 2.0, full.top() + 4.0), pos2(full.left() + RULER / 2.0, full.top() + RULER - 4.0)], Stroke::new(1.0, tick));
+    if let Some(p) = hover.filter(|p| cv.rect.contains(*p)) {
+        painter.line_segment([pos2(p.x, top.top()), pos2(p.x, top.bottom())], Stroke::new(1.0, theme::ACCENT));
+        painter.line_segment([pos2(left.left(), p.y), pos2(left.right(), p.y)], Stroke::new(1.0, theme::ACCENT));
+    }
+}
+
+/// Zoom dokumen untuk ukuran sebenarnya (100% di layar) pada skala antarmuka sekarang.
+pub fn actual_size(ctx: &egui::Context) -> f64 {
+    1.0 / ctx.zoom_factor().max(0.1) as f64
 }

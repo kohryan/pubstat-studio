@@ -414,6 +414,7 @@ impl Document {
         let mut spreads: Vec<Spread> = Vec::new();
         let mut cur: Vec<(Page, Vec<Arc<Item>>)> = Vec::new();
         let total = pages.len();
+        let kept_starts: HashSet<_> = kept.iter().map(|(pos, _)| *pos).collect();
         let flush = |cur: &mut Vec<(Page, Vec<Arc<Item>>)>, spreads: &mut Vec<Spread>, id: SpreadId| {
             if cur.is_empty() {
                 return;
@@ -457,7 +458,7 @@ impl Document {
                 // at an even position) never share one.
                 let after_ending = cur.last().is_some_and(|(q, _)| q.side != starts);
                 let new_layout = breaks.get(i).copied().unwrap_or(false);
-                if (p.side == starts || after_ending || new_layout) && !cur.is_empty() {
+                if (p.side == starts || after_ending || new_layout || kept_starts.contains(&i)) && !cur.is_empty() {
                     let id = SpreadId(self.alloc());
                     flush(&mut cur, &mut spreads, id);
                 }
@@ -473,7 +474,7 @@ impl Document {
             }
         }
         let mut out: Vec<Arc<Spread>> = spreads.into_iter().map(Arc::new).collect();
-        // Re-insert kept (non-shuffling) spreads at roughly their old page positions.
+        // Shuffled spreads stop at the boundaries of the kept spreads.
         for (page_pos, sp) in kept.into_iter().rev() {
             let mut n = 0;
             let mut at = out.len();
@@ -511,32 +512,8 @@ impl Document {
         }
         let n = self.page_count();
         let at = after.map_or(0, |a| a.saturating_add(1).min(n));
-        // Sections (and the layouts they start) stay with their first page: the ones after the
-        // insertion point move along. Pages inserted after a layout's last page join that layout.
-        for sec in &mut self.sections {
-            if sec.start >= at && sec.start > 0 {
-                sec.start = sec.start.saturating_add(count);
-            }
-        }
-        let template = self.page(at.saturating_sub(1).min(n.saturating_sub(1))).cloned();
-        let (cols, gutter, margins) =
-            template.as_ref().map(|t| (t.columns.count, t.columns.gutter, t.margins)).unwrap_or((1, 12.0, Margins::uniform(36.0)));
-        let mut ids = Vec::new();
-        let new_pages: Vec<Page> = (0..count)
-            .map(|_| {
-                let mut p = self.make_page(parent, cols, gutter, margins);
-                if let Some(t) = &template {
-                    p.width = t.width;
-                    p.height = t.height;
-                    // Dragged column guides too: the same width and margins keep them valid.
-                    // They are taken as for this single page; repaginating mirrors them if the
-                    // page lands on a left page.
-                    p.columns.positions = p.columns_from(t).positions;
-                }
-                ids.push(p.id);
-                p
-            })
-            .collect();
+        let new_pages = self.make_inserted_pages(at, std::iter::repeat_n(PageSide::Single, count), parent);
+        let ids = new_pages.iter().map(|p| p.id).collect();
         // Splice into the spread holding page `at` (or append a new spread), then repaginate. At
         // the start of a spread that doesn't shuffle, the pages go in before it instead.
         let loc = match self.page_loc(at) {
@@ -576,6 +553,51 @@ impl Document {
         }
         self.repaginate();
         Ok(ids)
+    }
+
+    /// Insert a two-page spread at a spread boundary and keep its pages together.
+    pub fn insert_spread(&mut self, at: usize, parent: Option<SpreadId>) -> Vec<PageId> {
+        let at = at.min(self.spreads.len());
+        let first = self.first_page_of_spread(at);
+        let sides = if !self.settings.facing_pages {
+            [PageSide::Single; 2]
+        } else if self.settings.right_to_left_binding {
+            [PageSide::Right, PageSide::Left]
+        } else {
+            [PageSide::Left, PageSide::Right]
+        };
+        let pages = self.make_inserted_pages(first, sides.into_iter(), parent);
+        let ids = pages.iter().map(|p| p.id).collect();
+        let mut spread = Spread { id: SpreadId(self.alloc()), pages, items: vec![], parent: None, allow_shuffle: false };
+        spread.relayout();
+        self.spreads.insert(at, Arc::new(spread));
+        // Two pages preserve numbering parity. The existing spreads keep their topology.
+        self.sync_parent_margins();
+        ids
+    }
+
+    fn make_inserted_pages(
+        &mut self, at: usize, sides: impl ExactSizeIterator<Item = PageSide>, parent: Option<SpreadId>,
+    ) -> Vec<Page> {
+        // Sections and layout starts stay with their original first page.
+        for sec in &mut self.sections {
+            if sec.start >= at && sec.start > 0 {
+                sec.start = sec.start.saturating_add(sides.len());
+            }
+        }
+        let template = self.page(at.saturating_sub(1)).cloned();
+        let (cols, gutter, margins) =
+            template.as_ref().map(|t| (t.columns.count, t.columns.gutter, t.margins)).unwrap_or((1, 12.0, Margins::uniform(36.0)));
+        sides.map(|side| {
+            let mut page = self.make_page(parent, cols, gutter, margins);
+            page.side = side;
+            if let Some(t) = &template {
+                page.width = t.width;
+                page.height = t.height;
+                page.columns.positions = page.columns_from(t).positions;
+            }
+            page
+        }).collect()
     }
 
     /// Whether absolute page `abs` holds page items: the ones Delete Pages removes with it

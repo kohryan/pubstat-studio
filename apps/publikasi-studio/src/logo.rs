@@ -1,13 +1,13 @@
-//! Ikon Pubstat Studio: ikon jendela/Dock dan logo di bilah menu & Beranda.
-//! Sumber: `packaging/icon/pubstat-studio.svg`, disimpan sebagai piksel RGBA mentah agar tidak
+//! Ikon Pusaka Studio: ikon jendela/Dock dan logo di bilah menu & Beranda.
+//! Sumber: `packaging/icon/pusaka-studio-imagegen.png (ImageGen)`, disimpan sebagai piksel RGBA mentah agar tidak
 //! perlu pustaka PNG.
 
 use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, pos2};
 
 /// Ikon aplikasi utuh 256 × 256 (dengan bayangan), untuk jendela dan Dock.
-const ICON_RGBA: &[u8] = include_bytes!("../../../packaging/icon/pubstat-studio-256.rgba");
-/// Kotak membulat saja 128 × 128, untuk logo di dalam aplikasi.
-const LOGO_RGBA: &[u8] = include_bytes!("../../../packaging/icon/pubstat-logo-128.rgba");
+const ICON_RGBA: &[u8] = include_bytes!("../../../packaging/icon/pusaka-256.rgba");
+/// Logo 128 × 128, untuk logo di dalam aplikasi.
+const LOGO_RGBA: &[u8] = include_bytes!("../../../packaging/icon/pusaka-logo-128.rgba");
 
 pub fn window_icon() -> egui::IconData {
     egui::IconData { rgba: ICON_RGBA.to_vec(), width: 256, height: 256 }

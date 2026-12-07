@@ -1,7 +1,28 @@
-# Publikasi Studio
+# Pusaka Studio
+
+**Publikasi Statistik in One App Studio**
 
 Aplikasi tata letak publikasi BPS — satu aplikasi Rust dengan antarmuka sendiri bergaya aplikasi
 desktop publishing, mengikuti **Pedoman Pembuatan Publikasi BPS Edisi 2023**.
+
+## Identitas dan ruang kerja 0.3.0
+
+Pusaka Studio memakai antarmuka dominan hitam dengan aksen biru, kontrol bersudut tegas,
+serta Helvetica Neue (macOS), Segoe UI (Windows), dan Lato sebagai cadangan. Font isi publikasi
+berdiri sendiri dari font antarmuka. Inspector memakai dock ikon fitur, judul panel yang jelas, dan grid properti dua kolom.
+
+Hover dan fokus memakai transisi warna 120 ms; tombol aksi dokumen muncul sebagai overlay agar
+baris tidak bergeser. Preset publikasi memakai tahun yang dipilih pengguna.
+
+Popup pembuka mengenalkan aplikasi, fitur, dan catatan rilis; buka kembali melalui
+**Berkas → Tentang Pusaka Studio & yang baru…**. Daftar dokumen dan preset dimuat di latar
+belakang agar folder yang lambat tidak menahan pembukaan jendela.
+
+Logo gunungan-buku emas berlatar biru dibuat dengan ImageGen bawaan. Master ada di
+`packaging/icon/pusaka-studio-imagegen.png`, beserta prompt yang dipakai di
+`packaging/icon/pusaka-studio-imagegen-prompt.txt`. Ikon PNG/RGBA, ICO Windows, dan ICNS macOS
+diturunkan dari master yang sama. Folder dokumen dan pemulihan Pubstat/Publikasi Studio lama
+tetap dikenali; ekstensi dokumen `.pubstat` tetap kompatibel.
 
 ## Antarmuka
 
@@ -38,10 +59,42 @@ Fitur pengolah kata dan tata letak digabung per fungsi: satu fitur Tabel, satu T
 cargo run -p publikasi-studio
 ```
 
-Bundel macOS: `packaging/macos/bundle.sh release` → `target/release/Publikasi Studio.app`.
-Dokumen disimpan lokal di `~/Documents/Publikasi Studio` dalam format **`.pubstat`** (paket Publikasi Studio; berkas `.designcraft` lama tetap bisa dibuka). Ekspor ke PDF dan IDML.
+Bundel macOS: `packaging/macos/bundle.sh release` → `target/release/Pusaka Studio.app`.
+Dokumen disimpan lokal di `~/Documents/Pusaka Studio` (folder Pubstat/Publikasi Studio lama tetap dikenali) dalam format **`.pubstat`** (paket Publikasi Studio; berkas `.designcraft` lama tetap bisa dibuka). Ekspor ke PDF dan IDML.
 
 Tanpa jendela (otomasi/uji): `publikasi-studio --buat buku-b5 "Judul" keluaran.pdf`.
+
+Bab Word `.docx` di Buku tetap merujuk berkas Word sumber. **Simpan (⌘S)** menulis perubahan
+kembali ke `.docx` tersebut, termasuk saat Book menyimpan bab sebelum pembaruan atau ekspor.
+Penyimpanan pertama membuat cadangan asli `<nama>.docx.bak`; cadangan ini tidak ditimpa pada
+penyimpanan berikutnya. **Simpan Sebagai** tetap menyediakan Word, Pubstat, dan IDML.
+Kotak teks mandiri dan tertambat diekspor sebagai textbox Word yang bisa diedit, dengan posisi,
+ukuran, rotasi, margin dalam, dan format teksnya. Alur naskah utama tetap berupa paragraf Word.
+
+## Keutuhan format pertukaran
+
+| Format | Buka dan edit di Pubstat | Simpan kembali |
+|---|---|---|
+| `.indd` | Impor IDML pendamping, pembaca biner, atau konversi Adobe InDesign | `.pubstat` / ekspor `.idml`; belum menulis INDD asli |
+| `.indb` | Membaca urutan bab lalu membuat buku `.pubbook` beserta bab hasil konversi | Tidak menulis INDB asli; folder konversi lama tidak ditimpa |
+| `.idml` | Impor tata letak, gaya, teks, tabel, dan aset yang didukung | Paket IDML; penyimpanan ditolak jika catatan editorial/endnote akan hilang, kecuali kehilangan diizinkan secara eksplisit |
+| `.docx` | Impor ke model tata letak; snapshot Pubstat dipulihkan bila isi Word belum berubah | DOCX dengan isi Word yang dapat diedit dan metadata tata letak Pubstat |
+| `.pdf` | Grafik sebagai latar, teks yang dapat diinterpretasikan sebagai bingkai edit; ukuran setiap halaman dipertahankan | Ekspor PDF baru dari tata letak Pubstat |
+
+**Batas keutuhan:** hasil konversi belum dijamin identik secara visual maupun struktur dengan
+aplikasi asal. Fitur Word yang tidak terwakili oleh model editor, pergantian font, serta
+struktur PDF seperti formulir, tanda tangan, tag aksesibilitas, dan anotasi perlu diperiksa
+di aplikasi asal. IDML pendamping berisi kondisi saat diekspor, sehingga perubahan INDD yang
+lebih baru belum tentu ikut. Peringatan impor ditampilkan di status editor.
+
+Sebelum menimpa DOCX, IDML, atau PDF yang sudah ada, jalur tulis mesin membuat cadangan
+`<nama lengkap>.bak`. Cadangan pertama tidak ditimpa; kegagalan membuat cadangan membatalkan
+penulisan. File ditulis melalui penggantian atomik. Jalur simpan native menolak menulis paket
+Pubstat ke sumber `.docx`, `.pdf`, `.indd`, atau `.indb` tanpa pengekspor format yang sesuai.
+
+Uji regresi interoperabilitas: `cargo test -p publikasi-studio interchange_tests`.
+Uji dengan contoh lokal InDesign/Word di `template/` dijalankan bila contoh tersedia;
+uji PDF ukuran campuran menggunakan dokumen sintetis dan selalu dijalankan.
 
 ## Struktur
 
@@ -93,3 +146,11 @@ Diturunkan dari catatan pemeriksaan ARC 2026 (26 publikasi BPS Provinsi Jawa Tim
 - **Menu Lampiran**: lampiran tabel (formulir tabel BPS) atau lampiran gambar (judul di atas, tanpa sumber), bernomor urut bersama "Lampiran 1, 2, …", "Lanjutan Lampiran", otomatis masuk **Daftar Lampiran**.
 - **Daftar Isi** memuat Daftar Tabel, Daftar Gambar, dan Daftar Lampiran (halaman romawi) lengkap dengan tautan.
 - **Kata Pengantar** otomatis (pedoman 4.3.5): judul, isi berparagraf menjorok satu tab (gaya "Isi Kata Pengantar"), kota & bulan penandatanganan, jabatan, ruang tanda tangan, nama jelas tebal (gaya karakter "Nama Penanda Tangan"), tanpa NIP. Kota, penanda tangan, dan jabatan diisi di dialog publikasi baru atau panel Publikasi BPS.
+
+## Objek impor Word
+
+Gambar dan kotak teks mengambang di Word diimpor sebagai objek halaman mandiri pada posisi
+yang sama. Gambar sebaris tetap mengikuti alur teks; pilih melalui **Objek → Objek pada spread**,
+lalu **Jadikan objek halaman** bila ingin melepasnya dari paragraf. **⌘/Ctrl + klik** dengan alat
+Pilih menelusuri objek yang bertumpuk, sehingga gambar di belakang bingkai teks tetap dapat
+dipilih. Ekspor DOCX mempertahankan lilit teks dan posisi objek mengambang.

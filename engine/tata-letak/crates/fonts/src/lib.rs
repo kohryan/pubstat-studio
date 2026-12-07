@@ -67,6 +67,16 @@ pub fn japanese_ui_fonts(bold: bool) -> Vec<&'static CraftFont> {
 /// InDesign's default text font is a serif; ours is Source Serif 4.
 pub const DEFAULT_FAMILY: &str = "Source Serif 4";
 
+/// Unicode characters and glyph IDs from an OpenType or TrueType face's own character map.
+pub fn character_map(data: &[u8], index: u32) -> Vec<(char, u32)> {
+    let Ok(face) = skrifa::FontRef::from_index(data, index) else { return Vec::new() };
+    let mut characters: Vec<_> =
+        face.charmap().mappings().filter_map(|(cp, gid)| char::from_u32(cp).map(|ch| (ch, gid.to_u32()))).collect();
+    characters.sort_unstable_by_key(|entry| entry.0);
+    characters.dedup_by_key(|entry| entry.0);
+    characters
+}
+
 /// One shaped glyph, in font units (y up).
 ///
 /// Horizontal runs ([`shape`]) advance by `x_advance` (`y_advance` is 0) and the offsets move the

@@ -5577,3 +5577,39 @@ fn only_exactly_generated_cross_reference_text_is_regenerated() {
     let got: Vec<Option<&str>> = s.xrefs.iter().map(|x| x.text.as_deref()).collect();
     assert_eq!(got, [Some("Page <pageNum />, revised"), None, Some("Seite <pageNum />")]);
 }
+
+#[test]
+fn pusaka_indesign_font_technology_labels_and_tab_styles_are_not_lost() {
+    for family in ["Metropolis (TT)", "Metropolis (OTF)", "Metropolis (T1)"] {
+        assert_eq!(names::font_family_in(family).as_deref(), Some("Metropolis"));
+    }
+    let styles = STYLES.replace("Source Serif 4</AppliedFont>", "Myriad Pro (OTF)\tCondensed</AppliedFont>");
+    let d = import_idml(&fixture_with_styles(&styles)).unwrap();
+    let style = d.styles.para(tataletak_doc::NO_PARA_STYLE).unwrap();
+    assert_eq!(style.chars.font_family.as_deref(), Some("Myriad Pro"));
+    assert_eq!(style.chars.font_style.as_deref(), Some("Condensed"));
+}
+
+#[test]
+fn pusaka_continuing_book_section_uses_the_saved_page_name_without_forcing_a_restart() {
+    for (name, style, expected) in [("17", "Arabic", 17), ("xxxvii", "LowerRoman", 37), ("C", "UpperLetters", 3)] {
+        let designmap = DESIGNMAP.replace("ContinueNumbering=\"false\" PageNumberStart=\"5\"", "ContinueNumbering=\"true\"").replace("LowerRoman", style);
+        let spread = SPREAD.replace("Self=\"p1\"", &format!("Self=\"p1\" Name=\"{name}\""));
+        let bytes = zip_files(&[("designmap.xml", &designmap), ("Resources/Graphic.xml", GRAPHIC), ("Resources/Styles.xml", STYLES), ("Resources/Preferences.xml", PREFS), ("MasterSpreads/MasterSpread_m1.xml", MASTER), ("Spreads/Spread_sp1.xml", &spread), ("Stories/Story_s1.xml", STORY)]);
+        let d = import_idml(&bytes).unwrap();
+        assert_eq!(d.sections[0].start_number, Some(expected));
+        assert!(!d.settings.book_restart);
+    }
+}
+
+#[test]
+fn pusaka_shared_idml_edge_inherits_the_supplied_appearance_at_equal_priority() {
+    let story = r#"<idPkg:Story xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><Story Self="s1"><ParagraphStyleRange><CharacterStyleRange><Table HeaderRowCount="1"><Row Name="0"/><Row Name="1"/><Column Name="0" SingleColumnWidth="100"/>
+    <Cell Name="0:0" BottomEdgeStrokeWeight="0" BottomEdgeStrokePriority="42"><ParagraphStyleRange><CharacterStyleRange><Content>Header</Content></CharacterStyleRange></ParagraphStyleRange></Cell>
+    <Cell Name="0:1" TopEdgeStrokePriority="42"><ParagraphStyleRange><CharacterStyleRange><Content>Body</Content></CharacterStyleRange></ParagraphStyleRange></Cell>
+    </Table></CharacterStyleRange></ParagraphStyleRange></Story></idPkg:Story>"#;
+    let d = import_idml(&fixture_with_story(story)).unwrap();
+    let table = d.stories.values().flat_map(|s| s.tables.values()).next().unwrap();
+    assert_eq!(table.cell(0,0).unwrap().strokes[2].weight, 0.0);
+    assert_eq!(table.cell(1,0).unwrap().strokes[0].weight, 0.0, "an unspecified neighboring edge must not draw a black separator");
+}

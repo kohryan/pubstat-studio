@@ -80,7 +80,7 @@ pub fn dialog(app: &mut Studio, ctx: &egui::Context) {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let label = if st.image { "Pilih gambar & sisipkan" } else { "Sisipkan lampiran tabel" };
-                    let btn = egui::Button::new(RichText::new(label).strong().color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(170.0, 30.0)).corner_radius(7);
+                    let btn = egui::Button::new(RichText::new(label).strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(170.0, 30.0)).corner_radius(2);
                     if ui.add(btn).clicked() {
                         action = Some(st.image);
                     }
@@ -116,7 +116,7 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
         kit::hint(ui, "Lampiran punya penomoran sendiri (Lampiran 1, 2, …), judul di atas, dan Daftar Lampiran sendiri (pedoman 4.5.4).");
         ui.add_space(6.0);
         let big = |ui: &mut egui::Ui, label: &str| {
-            ui.add_enabled(has_doc, egui::Button::new(RichText::new(label).strong().color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(7))
+            ui.add_enabled(has_doc, egui::Button::new(RichText::new(label).strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(2))
         };
         if big(ui, "Lampiran tabel…").on_hover_text("Tabel BPS (preset wilayah, subjudul, nomor kolom); lanjutan halaman berjudul \"Lanjutan Lampiran n\"").clicked() {
             open(false);
@@ -133,7 +133,7 @@ pub fn show(app: &mut Studio, ui: &mut egui::Ui) {
         }
         for (n, t, p) in &entries {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(n).strong().size(12.0));
+                ui.label(RichText::new(n).strong().family(crate::theme::bold()).size(12.0));
                 ui.label(RichText::new(t).size(12.0));
                 kit::right(ui, |ui| {
                     ui.label(RichText::new(p).size(11.0).color(theme::TEXT_DIM));

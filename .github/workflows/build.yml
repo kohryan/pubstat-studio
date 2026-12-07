@@ -1,5 +1,5 @@
-# Bangun Pubstat Studio untuk Windows dan macOS.
-# Jalankan manual (Actions › Build aplikasi › Run workflow) atau dengan tag v* (mis. v0.2.0):
+# Bangun Pusaka Studio untuk Windows dan macOS.
+# Jalankan manual (Actions › Build aplikasi › Run workflow) atau dengan tag v* (mis. v0.3.0):
 # tag juga membuat GitHub Release berisi pemasangnya.
 name: Build aplikasi
 
@@ -38,9 +38,10 @@ jobs:
       - name: Paket ZIP (portabel)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force target/dist/PubstatStudio | Out-Null
-          Copy-Item target/release/publikasi-studio.exe "target/dist/PubstatStudio/Pubstat Studio.exe"
-          Compress-Archive -Force -Path target/dist/PubstatStudio/* -DestinationPath "target/dist/PubstatStudio-${{ steps.ver.outputs.version }}-windows-x64.zip"
+          New-Item -ItemType Directory -Force "target/dist/Pusaka Studio" | Out-Null
+          Copy-Item target/release/publikasi-studio.exe "target/dist/Pusaka Studio/Pusaka Studio.exe"
+          Copy-Item -Recurse -Force packaging/templates "target/dist/Pusaka Studio/templates"
+          Compress-Archive -Force -Path "target/dist/Pusaka Studio/*" -DestinationPath "target/dist/PusakaStudio-${{ steps.ver.outputs.version }}-windows-x64.zip"
       - name: Pemasang (Inno Setup)
         shell: pwsh
         run: |
@@ -50,7 +51,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: PubstatStudio-windows-x64
+          name: PusakaStudio-windows-x64
           path: |
             target/dist/*.zip
             target/dist/*.exe
@@ -81,8 +82,8 @@ jobs:
         run: sh packaging/macos/dist.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: PubstatStudio-macos-universal
-          path: target/dist/PubstatStudio.dmg
+          name: PusakaStudio-macos-universal
+          path: target/dist/PusakaStudio.dmg
 
   release:
     name: GitHub Release

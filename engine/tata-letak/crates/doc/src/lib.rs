@@ -456,6 +456,10 @@ pub struct DocSettings {
     pub chapter_style: NumberStyle,
     /// Where the chapter number comes from.
     pub chapter_source: ChapterSource,
+    /// In a book, page numbering restarts at the first section's own start number (InDesign:
+    /// Start Page Numbering at) instead of continuing from the previous document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub book_restart: bool,
     /// Object › Effects › Global Light: the angle (degrees) shadows that use it share.
     pub global_light: f64,
     /// Preferences › Advanced Type: superscript and subscript size and position (percent of the
@@ -661,6 +665,7 @@ impl Default for DocSettings {
             chapter_number: 1,
             chapter_style: NumberStyle::Arabic,
             chapter_source: ChapterSource::Automatic,
+            book_restart: false,
             global_light: 120.0,
             advanced_type: AdvancedType::default(),
             blend_space: BlendSpace::Cmyk,

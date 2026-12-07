@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Insert Pages…",
             ["Layout", "Pages"],
             Some("Cmd+Shift+P"),
-            "{count?: 1 (1 to 9999), after?: 0-based page index (default: the last page; past it: at the end), before?: 0-based page index (instead of `after`; 0: at the start), parent?: id|\"A-Parent\"|\"A\"|null (default: the parent of the page they follow, or of the first page)}",
+            "{count?: 1 (1 to 9999), after?: 0-based page index (default: the last page; past it: at the end), before?: 0-based page index (instead of `after`; 0: at the start), asSpread?: bool (count must be 2; insert at the corresponding spread boundary), parent?: id|\"A-Parent\"|\"A\"|null (default: the parent of the page they follow, or of the first page)}",
             has_doc,
             |s, p| {
                 const ID: &str = "layout.pages.insert";
@@ -96,20 +96,33 @@ pub fn specs() -> Vec<CommandSpec> {
                         .ok_or_else(|| bad(ID, format!("`{k}` must be the index of one of the {n} pages, not {v}"))),
                 };
                 // The page the new ones follow; none: they go first.
-                let after = match (index("after")?, index("before")?) {
+                let before = index("before")?;
+                let after = match (index("after")?, before) {
                     (_, Some(b)) => b.checked_sub(1),
                     (a, None) => Some(a.unwrap_or(n.saturating_sub(1))),
+                };
+                let spread_at = match p.get("asSpread") {
+                    None | Some(Value::Bool(false)) => None,
+                    Some(Value::Bool(true)) if count == 2 => Some(match before {
+                        Some(b) => st.doc.page_loc(b).map_or(0, |(si, _)| si),
+                        None => after.and_then(|a| st.doc.page_loc(a)).map_or(0, |(si, _)| si + 1),
+                    }),
+                    _ => return Err(bad(ID, "`asSpread` must be a boolean and needs exactly two pages when true")),
                 };
                 // No parent given: the new pages continue the page they follow (the first page when
                 // they go at the start), [None] included (#2788); in a document without pages, the
                 // first parent.
-                let parent = parent_ref(ID, &st.doc, p.get("parent"))?.unwrap_or_else(|| match st.doc.page(after.unwrap_or(0)) {
+                let template = spread_at.map_or(after.unwrap_or(0), |si| st.doc.first_page_of_spread(si).saturating_sub(1));
+                let parent = parent_ref(ID, &st.doc, p.get("parent"))?.unwrap_or_else(|| match st.doc.page(template) {
                     Some(pg) => pg.parent,
                     None => st.doc.parents.first().map(|x| x.id),
                 });
                 s.edit(|d, _| {
-                    let ids = d.insert_pages(after, count, parent)?;
-                    Ok(json!({"pages": ids.len(), "total": d.page_count()}))
+                    let ids = match spread_at {
+                        Some(at) => d.insert_spread(at, parent),
+                        None => d.insert_pages(after, count, parent)?,
+                    };
+                    Ok(json!({"pages": ids.len(), "total": d.page_count(), "firstPageId": ids.first()}))
                 })
             }
         ),

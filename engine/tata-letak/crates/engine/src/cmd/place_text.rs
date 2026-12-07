@@ -94,6 +94,12 @@ fn map_styles(
 }
 
 fn add_styles(d: &mut Document, imp: &tataletak_textimport::Imported, conflict: Conflict) {
+    // Warna dari berkas yang dibaca (teks, arsiran dan garis tabel) menjadi swatch dokumen.
+    for (name, rgb) in &imp.swatches {
+        if !d.swatches.iter().any(|w| w.name == *name) {
+            d.swatches.push(tataletak_color::swatch::Swatch::color(name, tataletak_color::Color::rgb8(rgb[0], rgb[1], rgb[2])));
+        }
+    }
     let st = d.styles_mut();
     if conflict == Conflict::Redefine {
         for s in &imp.para_styles {
@@ -409,7 +415,16 @@ pub(super) fn place_text(
     path: Option<String>,
     before: Option<tataletak_doc::Fingerprint>,
 ) -> Result<Value> {
-    let mut imp = tataletak_textimport::import(name, bytes).map_err(|e| bad("file.place", e.to_string()))?;
+    // `imageTokens` (Word files): pictures stay in the text as tataletak_textimport::image_token
+    // placeholders, for a caller that places them as anchored graphics afterwards.
+    let tokens = p.get("imageTokens").and_then(Value::as_bool).unwrap_or(false)
+        && craft_file_formats::detect(name, bytes) == Some(craft_file_formats::Format::Docx);
+    let mut imp = if tokens {
+        tataletak_textimport::import_word(bytes, true).map(|(imported, _, _)| imported)
+    } else {
+        tataletak_textimport::import(name, bytes)
+    }
+    .map_err(|e| bad("file.place", e.to_string()))?;
     let remove = p.get("removeStyles").and_then(Value::as_bool).unwrap_or(false);
     if remove {
         strip(&mut imp.story);

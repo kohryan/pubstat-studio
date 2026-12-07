@@ -597,9 +597,11 @@ fn table_cells_read_text_like_body_paragraphs() {
             <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
     let document = format!(r#"<w:document {W}><w:body>{para}<w:tbl><w:tr><w:tc>{para}<w:p/></w:tc></w:tr></w:tbl></w:body></w:document>"#);
     let i = import(&docx(&document, "", "")).unwrap();
-    assert!(i.story.text.starts_with("kept 7"), "{:?}", i.story.text);
+    // A PAGE field becomes the live page number (its cached result "7" is dropped).
+    let page = tataletak_doc::story::PAGE_NUMBER;
+    assert!(i.story.text.starts_with(&format!("kept {page}")), "{:?}", i.story.text);
     let cell = &i.story.tables.values().next().unwrap().cell(0, 0).unwrap().text;
-    assert_eq!(cell.text, "kept 7\n");
+    assert_eq!(cell.text, format!("kept {page}\n"));
 }
 
 #[test]

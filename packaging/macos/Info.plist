@@ -2,14 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Pubstat Studio</string>
-  <key>CFBundleDisplayName</key><string>Pubstat Studio</string>
+  <key>CFBundleName</key><string>Pusaka Studio</string>
+  <key>CFBundleDisplayName</key><string>Pusaka Studio</string>
   <key>CFBundleIdentifier</key><string>id.publikasi.studio</string>
   <key>CFBundleExecutable</key><string>publikasi-studio</string>
-  <key>CFBundleIconFile</key><string>PubstatStudio</string>
+  <key>CFBundleIconFile</key><string>PusakaStudio</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
-  <key>CFBundleVersion</key><string>0.2.0</string>
+  <key>CFBundleShortVersionString</key><string>0.3.0</string>
+  <key>CFBundleVersion</key><string>0.3.0</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDocumentTypes</key>
@@ -18,6 +18,8 @@
       <key>CFBundleTypeExtensions</key><array><string>docx</string><string>doc</string><string>odt</string><string>rtf</string><string>md</string></array></dict>
     <dict><key>CFBundleTypeName</key><string>Tata letak publikasi</string><key>CFBundleTypeRole</key><string>Editor</string>
       <key>CFBundleTypeExtensions</key><array><string>pubstat</string><string>designcraft</string><string>idml</string><string>indd</string></array></dict>
+    <dict><key>CFBundleTypeName</key><string>Buku publikasi</string><key>CFBundleTypeRole</key><string>Editor</string>
+      <key>CFBundleTypeExtensions</key><array><string>pubbook</string><string>indb</string></array></dict>
   </array>
 </dict>
 </plist>

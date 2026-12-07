@@ -1,6 +1,6 @@
-//! Jendela Publikasi Studio: bilah menu, bilah kontrol, kotak alat, kanvas, panel, bilah status.
+//! Jendela Pusaka Studio: bilah menu, bilah kontrol, kotak alat, kanvas, panel, bilah status.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{Frame, Margin, RichText};
 use serde_json::{Value, json};
@@ -12,6 +12,23 @@ use crate::icons::{self, Icon};
 use crate::panels::{self, Panel};
 use crate::theme;
 use crate::{controlbar, menus};
+
+pub(crate) const OPEN_FILE_EXTENSIONS: &[&str] = &["pubstat", "designcraft", crate::book::EXT, "idml", "indd", "indb", "docx", "doc", "pdf"];
+
+fn supports_file_drop(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+        let ext = ext.to_ascii_lowercase();
+        OPEN_FILE_EXTENSIONS.contains(&ext.as_str()) || crate::word::is_word(&ext)
+    })
+}
+
+fn import_message(mut message: String, opened: &Value) -> String {
+    let warnings: Vec<_> = opened["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !warnings.is_empty() {
+        message.push_str(&format!(" Catatan impor: {}", warnings.join(" · ")));
+    }
+    message
+}
 
 pub struct Studio {
     pub session: Session,
@@ -25,11 +42,14 @@ pub struct Studio {
     pub identity: bps_pedoman::Identity,
     /// Tab dokumen yang terbuka.
     pub tabs: crate::tabs::Tabs,
+    /// Buku yang terbuka (jendela Buku) dan pekerjaan latar belakangnya.
+    pub book: crate::bookui::BookUi,
 }
 
 impl Studio {
     pub fn new(ctx: &egui::Context, files: Vec<PathBuf>) -> Self {
         theme::apply(ctx);
+        crate::welcome::open(ctx);
         tataletak_fonts::FontDb::global().scan_in_background();
         let mut session = Session::new();
         session.recovery_dir = Some(crate::paths::recovery_dir());
@@ -42,9 +62,17 @@ impl Studio {
             status: None,
             identity: bps_pedoman::Identity::default(),
             tabs: crate::tabs::Tabs::default(),
+            book: crate::bookui::BookUi::default(),
         };
         for f in files {
             s.open(&f);
+        }
+        // Uji tampilan: kursor teks di cerita terpanjang (PUBSTAT_UJI_TEKS=1).
+        if std::env::var_os("PUBSTAT_UJI_TEKS").is_some()
+            && let Some(sid) = s.session.active().and_then(|st| st.doc.stories.iter().max_by_key(|(_, v)| v.text.len()).map(|(k, _)| k.0))
+        {
+            s.session.set_tool("type");
+            s.run("text.select", json!({ "story": sid, "anchor": 0, "focus": 6 }));
         }
         s
     }
@@ -67,15 +95,115 @@ impl Studio {
     pub fn open(&mut self, path: &std::path::Path) {
         let p = path.to_string_lossy().to_string();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if ext == crate::book::EXT {
+            crate::bookui::open_book(self, path);
+            return;
+        }
+        if ext == "indb" {
+            crate::bookui::open_indb(self, path);
+            return;
+        }
+        if ext == "indd" {
+            // InDesign: pembaca .indd bawaan, lalu .idml pendamping, lalu Adobe InDesign.
+            match crate::book::open_indd(&mut self.session, path) {
+                Ok((how, opened)) => {
+                    self.status = Some((true, import_message(format!("InDesign dibuka ({how}): {}. Hasil konversi dapat berbeda dari asli; Simpan menjadi .pubstat.", path.display()), &opened)));
+                    self.canvas.fit_pending = true;
+                    self.home.visible = false;
+                    self.identity = crate::bps::read_identity(self);
+                }
+                Err(e) => self.status = Some((false, e)),
+            }
+            return;
+        }
+        if ext == "pdf" {
+            match crate::pdf::open(&mut self.session, path) {
+                Ok(o) => {
+                    let mut msg = format!("PDF dibuka: {} halaman, {} paragraf bisa diedit. Latar halaman terkunci di lapisan \"Halaman PDF\".", o.pages, o.paragraphs);
+                    if !o.warnings.is_empty() {
+                        msg.push_str(&format!(" Catatan: {}", o.warnings.join(" · ")));
+                    }
+                    self.status = Some((true, msg));
+                    self.canvas.fit_pending = true;
+                    self.home.visible = false;
+                    self.identity = crate::bps::read_identity(self);
+                }
+                Err(e) => self.status = Some((false, e)),
+            }
+            return;
+        }
+        if crate::word::is_word(&ext) {
+            match crate::word::open(&mut self.session, path) {
+                Ok(o) => {
+                    let mut msg = format!("Dokumen Word dibuka: {} ({} gambar).", path.display(), o.images);
+                    if !o.warnings.is_empty() {
+                        msg.push_str(&format!(" Catatan: {}", o.warnings.join(" · ")));
+                    }
+                    self.status = Some((true, msg));
+                    self.canvas.fit_pending = true;
+                    self.home.visible = false;
+                    self.identity = crate::bps::read_identity(self);
+                }
+                Err(e) => self.status = Some((false, e)),
+            }
+            return;
+        }
         let cmd = match ext.as_str() {
             "idml" => "file.openIdml",
             _ => "file.open",
         };
-        if self.run(cmd, json!({ "path": p })).is_some() {
-            self.status = Some((true, format!("Dibuka: {}", path.display())));
+        if let Some(opened) = self.run(cmd, json!({ "path": p })) {
+            self.status = Some((true, import_message(format!("Dibuka: {}", path.display()), &opened)));
             self.canvas.fit_pending = true;
             self.home.visible = false;
             self.identity = crate::bps::read_identity(self);
+        }
+    }
+
+    fn handle_file_drop(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+        if dropped.is_empty() {
+            let hover = ctx.input(|input| {
+                let files = &input.raw.hovered_files;
+                (!files.is_empty()).then(|| files.iter().any(|file| file.path.as_deref().is_none_or(supports_file_drop)))
+            });
+            if let Some(supported) = hover {
+                let rect = ctx.content_rect();
+                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("ps-file-drop")));
+                let (label, accent) = if supported {
+                    ("Lepas untuk membuka berkas", theme::ACCENT)
+                } else {
+                    ("Format berkas tidak didukung", theme::ERR)
+                };
+                painter.rect_filled(rect, 0.0, theme::BG_APP.gamma_multiply(0.88));
+                painter.rect_stroke(rect.shrink(6.0), 4.0, egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+                painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::new(20.0, theme::medium()), theme::TEXT);
+            }
+            return;
+        }
+
+        let mut accepted = false;
+        let mut failures = Vec::new();
+        for file in dropped {
+            let path = file.path();
+            if !supports_file_drop(path) || path.is_dir() {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                failures.push(format!("Format berkas {name} tidak didukung."));
+                continue;
+            }
+            self.status = None;
+            self.open(path);
+            if let Some((false, error)) = &self.status {
+                failures.push(error.clone());
+            } else {
+                accepted = true;
+            }
+        }
+        if accepted {
+            crate::welcome::dismiss(ctx);
+        }
+        if !failures.is_empty() {
+            self.status = Some((false, failures.join(" · ")));
         }
     }
 
@@ -87,28 +215,55 @@ impl Studio {
     }
 
     pub fn save(&mut self, as_new: bool) {
-        self.refresh_lists();
-        let path = self.session.active().and_then(|d| d.path.clone());
+        let source = self.session.active().and_then(|d| d.path.clone());
+        let word = source.as_ref().is_some_and(|p| std::path::Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("docx")));
+        let path = source.filter(|p| word || tataletak_engine::cmd::book::is_native_chapter(p));
         match path {
             Some(p) if !as_new => {
-                if self.run("file.save", json!({ "path": p })).is_some() {
-                    self.status = Some((true, "Tersimpan.".into()));
+                match self.save_to_path(std::path::Path::new(&p)) {
+                    Ok(saved) => self.status = Some((true, import_message(format!("Tersimpan: {}", saved["path"].as_str().unwrap_or(&p)), &saved))),
+                    Err(e) => self.status = Some((false, e)),
                 }
             }
             _ => {
                 let title = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Publikasi".into());
-                let picked = rfd::FileDialog::new()
-                    .set_directory(crate::paths::documents_dir())
-                    .set_file_name(format!("{title}.pubstat"))
-                    .add_filter("Pubstat Studio", &["pubstat"])
-                    .add_filter("IDML", &["idml"])
-                    .save_file();
-                if let Some(p) = picked
-                    && self.run("file.saveAs", json!({ "path": p.to_string_lossy() })).is_some()
-                {
-                    self.status = Some((true, format!("Tersimpan: {}", p.display())));
+                // Nama dari berkas asli tanpa ekstensinya ("Bab01.idml" → "Bab01.pubstat"),
+                // disimpan di folder berkas aslinya bila ada.
+                let title = ["idml", "indd", "docx", "doc", "pdf", "pubstat"].iter().fold(title, |t, e| t.strip_suffix(&format!(".{e}")).map(str::to_string).unwrap_or(t));
+                let folder = self
+                    .session
+                    .active()
+                    .and_then(|d| d.path.clone())
+                    .and_then(|p| std::path::Path::new(&p).parent().map(|x| x.to_path_buf()))
+                    .unwrap_or_else(crate::paths::documents_dir);
+                let dialog = rfd::FileDialog::new()
+                    .set_directory(folder)
+                    .set_file_name(format!("{title}.{}", if word { "docx" } else { "pubstat" }));
+                let dialog = if word {
+                    dialog.add_filter("Word", &["docx"]).add_filter("Pusaka Studio", &["pubstat"])
+                } else {
+                    dialog.add_filter("Pusaka Studio", &["pubstat"]).add_filter("Word", &["docx"])
+                };
+                if let Some(p) = dialog.add_filter("IDML", &["idml"]).save_file() {
+                    match self.save_to_path(&p) {
+                        Ok(saved) => self.status = Some((true, import_message(format!("Tersimpan: {}", saved["path"].as_str().unwrap_or_default()), &saved))),
+                        Err(e) => self.status = Some((false, e)),
+                    }
                 }
             }
+        }
+    }
+
+    /// Jalur simpan bersama untuk editor dan bab yang disimpan otomatis oleh Book.
+    pub(crate) fn save_to_path(&mut self, path: &std::path::Path) -> Result<Value, String> {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !matches!(ext.as_str(), "docx" | "pubstat" | "designcraft" | "idml" | "") {
+            return Err(format!("Simpan {} sebagai .docx atau .pubstat terlebih dahulu.", path.display()));
+        }
+        self.refresh_lists();
+        match ext.as_str() {
+            "docx" => crate::word::save(&mut self.session, path).map(|()| json!({"path": path.to_string_lossy()})),
+            _ => self.session.execute("file.save", &json!({ "path": path.to_string_lossy() })).map_err(|e| e.to_string()),
         }
     }
 
@@ -116,9 +271,23 @@ impl Studio {
         self.refresh_lists();
         let title = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Publikasi".into());
         if let Some(p) = rfd::FileDialog::new().set_directory(crate::paths::documents_dir()).set_file_name(format!("{title}.pdf")).add_filter("PDF", &["pdf"]).save_file()
-            && self.run("file.exportPdf", json!({ "path": p.to_string_lossy() })).is_some()
+            && let Some(exported) = self.run("file.exportPdf", json!({ "path": p.to_string_lossy() }))
         {
-            self.status = Some((true, format!("PDF diekspor: {}", p.display())));
+            self.status = Some((true, import_message(format!("PDF diekspor: {}", p.display()), &exported)));
+        }
+    }
+
+    /// Ekspor ke Word (.docx): teks, gaya, tabel, dan gambar.
+    pub fn export_docx(&mut self) {
+        self.refresh_lists();
+        let title = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Publikasi".into());
+        let title = title.trim_end_matches(".pubstat").trim_end_matches(".docx").to_string();
+        let Some(p) = rfd::FileDialog::new().set_directory(crate::paths::documents_dir()).set_file_name(format!("{title}.docx")).add_filter("Word", &["docx"]).save_file() else {
+            return;
+        };
+        match crate::docx_export::export(&self.session, &p) {
+            Ok(x) => self.status = Some((true, format!("Word diekspor: {} ({} paragraf, {} tabel, {} gambar)", p.display(), x.paragraphs, x.tables, x.images))),
+            Err(e) => self.status = Some((false, e)),
         }
     }
 
@@ -216,6 +385,14 @@ impl Studio {
         self.status = Some((true, if cut { "Dipotong ke papan klip." } else { "Disalin ke papan klip." }.into()));
     }
 
+    /// Menu Tempel membaca clipboard sistem melalui event yang sama dengan ⌘V.
+    pub fn request_paste(&self, ctx: &egui::Context) {
+        if let Some(id) = self.canvas.widget_id {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+    }
+
     /// Tempel: teks/objek yang disalin di sini (dengan format), teks dari aplikasi lain, atau
     /// markup SVG (dari Illustrator/Figma/peramban) sebagai objek vektor yang bisa diedit.
     pub fn paste(&mut self, text: Option<String>) {
@@ -275,10 +452,12 @@ impl Studio {
         let typing = field || self.canvas.text_mode;
         let cmd = |k: egui::Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
         let cmd_shift = |k: egui::Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, k));
-        if cmd_shift(egui::Key::Z) {
-            self.run("edit.redo", json!({}));
-        } else if cmd(egui::Key::Z) {
-            self.run("edit.undo", json!({}));
+        if !field {
+            if cmd_shift(egui::Key::Z) {
+                self.run("edit.redo", json!({}));
+            } else if cmd(egui::Key::Z) {
+                self.run("edit.undo", json!({}));
+            }
         }
         if cmd_shift(egui::Key::S) {
             self.save(true);
@@ -287,6 +466,27 @@ impl Studio {
         }
         if cmd(egui::Key::W) {
             crate::tabs::close_active(self);
+        }
+        if cmd(egui::Key::R) {
+            self.canvas.show_rulers = !self.canvas.show_rulers;
+        }
+        // Zoom dokumen seperti InDesign: ⌘+ / ⌘− / ⌘0 sesuaikan spread / ⌘1 ukuran sebenarnya.
+        if self.has_doc() {
+            if cmd(egui::Key::Plus) || cmd(egui::Key::Equals) {
+                let z = self.canvas.zoom * 1.25;
+                self.canvas.set_zoom_centered(z);
+            }
+            if cmd(egui::Key::Minus) {
+                let z = self.canvas.zoom / 1.25;
+                self.canvas.set_zoom_centered(z);
+            }
+            if cmd(egui::Key::Num0) {
+                self.canvas.fit_pending = true;
+            }
+            if cmd(egui::Key::Num1) {
+                let z = crate::canvas::actual_size(ctx);
+                self.canvas.set_zoom_centered(z);
+            }
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
             crate::tabs::cycle(self, -1);
@@ -297,7 +497,7 @@ impl Studio {
             self.home.open_new();
         }
         if cmd(egui::Key::O)
-            && let Some(p) = rfd::FileDialog::new().add_filter("Publikasi", &["pubstat", "designcraft", "idml", "indd"]).pick_file()
+            && let Some(p) = rfd::FileDialog::new().add_filter("Dokumen", OPEN_FILE_EXTENSIONS).pick_file()
         {
             self.open(&p);
         }
@@ -307,11 +507,8 @@ impl Studio {
         if cmd(egui::Key::E) {
             self.export_pdf();
         }
-        // Format teks ala Word (alat Teks aktif): tebal, miring, garis bawah; ⌘A pilih semua.
+        // Format teks ala Word (alat Teks aktif): tebal, miring, garis bawah.
         if !field && self.has_doc() {
-            if cmd(egui::Key::A) {
-                self.run("edit.selectAll", json!({}));
-            }
             if self.canvas.text_mode
                 && let Some(ts) = crate::selinfo::text_state(self)
             {
@@ -349,16 +546,13 @@ impl Studio {
                 self.canvas.textbox = true;
                 self.session.set_tool("selection");
             }
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)) {
-                self.run("edit.clear", json!({}));
-            }
         }
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("ps-menu")
-            .exact_size(42.0)
-            .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin::symmetric(10, 4)))
+            .exact_size(34.0)
+            .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin::symmetric(8, 3)))
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     if cfg!(target_os = "macos") {
@@ -367,29 +561,26 @@ impl Studio {
                         let zoom = ui.ctx().zoom_factor().max(0.3);
                         ui.add_space((86.0 / zoom - 10.0).max(0.0));
                     }
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
                     crate::logo::paint(ui, r);
                     ui.add_space(4.0);
                     menus::menu_bar(self, ui);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.has_doc() && ui.add(egui::Button::new(RichText::new("Ekspor PDF").strong()).fill(theme::ACCENT)).on_hover_text("Ekspor publikasi ke PDF (⌘E)").clicked() {
+                        if self.has_doc() && ui.add(egui::Button::new(RichText::new("Ekspor PDF").strong().family(crate::theme::bold())).fill(theme::ACCENT)).on_hover_text("Ekspor publikasi ke PDF (⌘E)").clicked() {
                             self.export_pdf();
                         }
-                        if icons::button(ui, Icon::Home, 26.0, self.home.visible, "Beranda").clicked() {
+                        if icons::button(ui, Icon::Home, 22.0, self.home.visible, "Beranda").clicked() {
                             self.home.visible = !self.home.visible;
                         }
                         if self.has_doc() {
-                            if icons::button(ui, Icon::Redo, 26.0, false, "Ulangi (⇧⌘Z)").clicked() {
+                            if icons::button(ui, Icon::Redo, 22.0, false, "Ulangi (⇧⌘Z)").clicked() {
                                 self.run("edit.redo", json!({}));
                             }
-                            if icons::button(ui, Icon::Undo, 26.0, false, "Urungkan (⌘Z)").clicked() {
+                            if icons::button(ui, Icon::Undo, 22.0, false, "Urungkan (⌘Z)").clicked() {
                                 self.run("edit.undo", json!({}));
                             }
                         }
-                        if let Some(d) = self.session.active() {
-                            let dirty = d.is_dirty();
-                            ui.label(RichText::new(format!("{}{}", d.title(), if dirty { " •" } else { "" })).color(theme::TEXT_DIM));
-                        }
+
                     });
                 });
             });
@@ -397,8 +588,8 @@ impl Studio {
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("ps-status")
-            .exact_size(26.0)
-            .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin::symmetric(12, 3)))
+            .exact_size(22.0)
+            .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin::symmetric(10, 2)))
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     if let Some(d) = self.session.active() {
@@ -442,9 +633,11 @@ impl Studio {
                                 self.canvas.snap.align_edges = !on;
                                 self.canvas.snap.align_centers = !on;
                             }
-                            let mut pct = (self.canvas.zoom * 100.0).round();
+                            // Persen = ukuran tampil sebenarnya (zoom dokumen × skala antarmuka).
+                            let ui_zoom = ui.ctx().zoom_factor() as f64;
+                            let mut pct = (self.canvas.zoom * ui_zoom * 100.0).round();
                             if crate::kit::number(ui, &mut pct, "%", 5.0..=4000.0, 10.0, 0, 64.0) {
-                                self.canvas.set_zoom_centered(pct / 100.0);
+                                self.canvas.set_zoom_centered(pct / 100.0 / ui_zoom);
                             }
                         }
                     });
@@ -464,36 +657,41 @@ pub fn pick_image(title: &str) -> Option<String> {
 impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.handle_file_drop(&ctx);
         if self.fonts.is_empty() && tataletak_fonts::FontDb::global().families().len() > 1 {
             self.fonts = tataletak_fonts::FontDb::global().families();
         }
         self.handle_requests();
-        self.shortcuts(&ctx);
+        if !crate::welcome::is_open(&ctx) { self.shortcuts(&ctx); }
         crate::tabs::sync(self);
         self.top_bar(ui);
         crate::tabs::bar(self, ui);
         crate::tabs::confirm_dialog(self, &ctx);
+        crate::bookui::window(self, &ctx);
         crate::tabs::sync(self);
         if !self.has_doc() || self.home.visible {
             self.status_bar(ui);
             if let Some(action) = self.home.ui(ui) {
                 crate::home::apply(self, action);
             }
+            crate::welcome::show(&ctx);
             return;
         }
+        // Bilah Kontrol: dua baris saat menyunting teks (karakter + paragraf), satu baris lainnya.
+        let control_h = if matches!(controlbar::context(self), controlbar::Context::Text) { 60.0 } else { 34.0 };
         egui::Panel::top("ps-control")
-            .exact_size(44.0)
-            .frame(Frame::new().fill(theme::BG_BAR).inner_margin(Margin::symmetric(12, 6)))
+            .exact_size(control_h)
+            .frame(Frame::new().fill(theme::BG_BAR).inner_margin(Margin::symmetric(10, 4)))
             .show(ui, |ui| controlbar::show(self, ui));
         self.status_bar(ui);
         egui::Panel::left("ps-tools")
-            .exact_size(60.0)
+            .exact_size(40.0)
             .resizable(false)
-            .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin::symmetric(6, 10)))
+            .frame(Frame::new().fill(theme::BG_APP).inner_margin(Margin::symmetric(4, 6)))
             .show(ui, |ui| crate::tools::show(self, ui));
         egui::Panel::right("ps-panels")
-            .default_size(350.0)
-            .size_range(300.0..=460.0)
+            .default_size(344.0)
+            .size_range(308.0..=460.0)
             .resizable(true)
             .frame(Frame::new().fill(theme::BG_PANEL))
             .show(ui, |ui| panels::show(self, ui));
@@ -503,10 +701,153 @@ impl eframe::App for Studio {
             crate::panels::table_dialog(self, &ctx);
             crate::panels::appendix_dialog(self, &ctx);
         });
+        crate::welcome::show(&ctx);
     }
 
     fn on_exit(&mut self) {
         // Dokumen yang belum tersimpan tetap ada di folder pemulihan untuk dibuka lagi.
         let _ = self.session.execute("file.recovery.save", &json!({}));
+    }
+}
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::*;
+    use egui::{Event, RawInput};
+
+    fn app() -> Studio {
+        let mut session = Session::new();
+        session.execute("file.new", &json!({ "width": 500, "height": 700, "pages": 1 })).unwrap();
+        let frame = session.execute("frame.create", &json!({ "spread": 0, "rect": [40, 40, 460, 600], "content": "text" })).unwrap();
+        session.set_tool("type");
+        session.execute("text.placeCaret", &json!({ "frame": frame["id"], "point": [45, 45] })).unwrap();
+        session.execute("text.insert", &json!({ "text": "Naskah", "raw": true })).unwrap();
+        Studio {
+            session,
+            canvas: Canvas::default(),
+            home: Home::new(),
+            panel: Panel::Text,
+            fonts: vec![],
+            status: None,
+            identity: Default::default(),
+            tabs: Default::default(),
+            book: Default::default(),
+        }
+    }
+
+    fn text(app: &Studio) -> &str {
+        let st = app.session.active().unwrap();
+        &st.doc.stories[&st.selection.text.unwrap().story].text
+    }
+
+    #[test]
+    fn file_drop_opens_supported_documents_once_and_keeps_failures_visible() {
+        #[derive(Debug)]
+        struct DroppedPath(PathBuf);
+        impl egui::DroppedFile for DroppedPath {
+            fn path(&self) -> &Path {
+                &self.0
+            }
+
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                panic!("native file drops should use the existing path-based opener");
+            }
+        }
+
+        let dir = crate::word::temp_dir("file-drop");
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("Naskah Awal.pubstat");
+        let second = dir.join("Naskah Lanjutan.PUBSTAT");
+        let mut source = Session::new();
+        source.execute("file.new", &json!({})).unwrap();
+        source.execute("file.saveAs", &json!({"path": first})).unwrap();
+        source.execute("file.saveAs", &json!({"path": second})).unwrap();
+
+        let mut studio = app();
+        let original = studio.session.active().unwrap().uid;
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        crate::welcome::open(&ctx);
+
+        let mut hover = ctx.run_ui(
+            RawInput { hovered_files: vec![egui::HoveredFile { path: Some(first.clone()), ..Default::default() }], ..Default::default() },
+            |ui| studio.handle_file_drop(ui.ctx()),
+        );
+        hover.textures_delta.clear();
+        assert!(hover.shapes.iter().any(|item| {
+            matches!(&item.shape, egui::Shape::Text(text) if text.galley.text() == "Lepas untuk membuka berkas")
+        }));
+        assert_eq!(studio.session.documents().len(), 1);
+        assert!(crate::welcome::is_open(&ctx));
+
+        let dropped_files = [first, dir.join("rusak.pubstat"), dir.join("gambar.png"), second.clone()]
+            .into_iter()
+            .map(|path| std::sync::Arc::new(DroppedPath(path)) as egui::DroppedFileHandle)
+            .collect();
+        let mut drop = ctx.run_ui(RawInput { dropped_files, ..Default::default() }, |ui| {
+            studio.handle_file_drop(ui.ctx());
+            studio.handle_file_drop(ui.ctx());
+        });
+        drop.textures_delta.clear();
+        assert_eq!(studio.session.documents().len(), 3);
+        assert_eq!(studio.session.documents()[0].uid, original);
+        assert!(studio.session.documents()[0].is_dirty());
+        assert_eq!(studio.session.active().unwrap().path.as_deref(), second.to_str());
+        assert!(!crate::welcome::is_open(&ctx));
+        let (ok, error) = studio.status.unwrap();
+        assert!(!ok);
+        assert!(error.contains("rusak.pubstat") && error.contains("gambar.png"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn external_text_replaces_selection_after_internal_copy() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let story = app.session.active().unwrap().selection.text.unwrap().story;
+        app.run("text.select", json!({ "story": story.0, "anchor": 0, "focus": 6 }));
+        let mut output = ctx.run_ui(RawInput { events: vec![Event::Copy], ..Default::default() }, |ui| app.clipboard(ui.ctx()));
+        assert!(output.platform_output.commands.iter().any(|cmd| matches!(cmd, egui::OutputCommand::CopyText(t) if t == "Naskah")));
+        output.textures_delta.clear();
+        let mut output = ctx.run_ui(RawInput { events: vec![Event::Paste("Dari luar\r\nStatistik Indonesia".into())], ..Default::default() }, |ui| app.clipboard(ui.ctx()));
+        output.textures_delta.clear();
+        assert_eq!(text(&app), "Dari luar\nStatistik Indonesia");
+    }
+
+    #[test]
+    fn external_paste_goes_to_focused_form() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let field = egui::Id::unique("clipboard-field");
+        let mut value = String::new();
+        for events in [vec![], vec![Event::Paste("Sumber eksternal".into())]] {
+            let mut output = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+                ui.memory_mut(|m| m.request_focus(field));
+                app.clipboard(ui.ctx());
+                ui.add(egui::TextEdit::singleline(&mut value).id(field));
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(value, "Sumber eksternal");
+        assert_eq!(text(&app), "Naskah");
+    }
+
+    #[test]
+    fn paste_menu_requests_system_clipboard_and_targets_canvas() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let canvas = egui::Id::unique("clipboard-canvas");
+        app.canvas.widget_id = Some(canvas);
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            ui.memory_mut(|m| m.request_focus(egui::Id::unique("paste-menu")));
+            app.request_paste(ui.ctx());
+            assert_eq!(ui.memory(|m| m.focused()), Some(canvas));
+        });
+        assert!(output.viewport_output.values().flat_map(|v| &v.commands).any(|cmd| matches!(cmd, egui::ViewportCommand::RequestPaste)));
+        output.textures_delta.clear();
+        assert_eq!(text(&app), "Naskah");
+        let mut output = ctx.run_ui(RawInput { events: vec![Event::Paste(" dari aplikasi lain".into())], ..Default::default() }, |ui| app.clipboard(ui.ctx()));
+        output.textures_delta.clear();
+        assert_eq!(text(&app), "Naskah dari aplikasi lain");
     }
 }

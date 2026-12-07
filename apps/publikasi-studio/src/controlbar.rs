@@ -51,6 +51,19 @@ fn group_sep(ui: &mut Ui) {
 }
 
 pub fn show(app: &mut Studio, ui: &mut Ui) {
+    if matches!(context(app), Context::Text) {
+        // Bilah teks dua baris: bisa digeser ke samping bila jendela sempit.
+        egui::ScrollArea::horizontal().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                match selinfo::text_state(app) {
+                    Some(t) => text_controls(app, ui, t),
+                    None => doc_info(app, ui),
+                }
+            });
+        });
+        return;
+    }
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         match context(app) {
@@ -65,81 +78,318 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
 }
 
 fn doc_info(app: &mut Studio, ui: &mut Ui) {
-    let tool = app.session.tool_id();
-    let tip = match tool {
-        "type" => "Klik di dalam bingkai teks untuk menulis, atau seret di halaman untuk membuat bingkai teks baru.",
-        "rectangleFrame" => "Seret di halaman untuk membuat bingkai gambar, lalu Tempatkan gambar (⌘D).",
-        "selection" => "Klik objek untuk memilih · seret untuk memindah · T untuk menulis · F untuk bingkai gambar.",
-        _ => "Seret di halaman untuk menggambar.",
-    };
-    icons::small(ui, Icon::Info, theme::TEXT_DIM);
-    ui.label(RichText::new(tip).color(theme::TEXT_DIM));
+    icons::small(ui, Icon::Page, theme::TEXT_DIM);
+    if let Some(doc) = app.session.active() {
+        ui.label(RichText::new(format!("{} halaman", doc.doc.page_count())).family(theme::medium()));
+        ui.separator();
+    }
+    ui.label(RichText::new(crate::menus::tool_label(app.session.tool_id())).color(theme::TEXT_DIM));
     kit::right(ui, |ui| {
-        if kit::button(ui, "Tempatkan gambar…", "Tempatkan gambar atau berkas Word ke dokumen (⌘D)") {
-            app.place_image();
-        }
+        if kit::button(ui, "Tempatkan gambar…", "Tempatkan gambar (⌘D)") { app.place_image(); }
     });
 }
 
+/// Satu kelompok dua baris (seperti panel Kontrol InDesign).
+fn stack(ui: &mut Ui, top: impl FnOnce(&mut Ui), bottom: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            top(ui);
+        });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            bottom(ui);
+        });
+    });
+}
+
+/// Ikon + kolom angka dengan keterangan; true saat nilainya diubah.
+#[allow(clippy::too_many_arguments)]
+fn field(ui: &mut Ui, icon: Icon, tip: &str, v: &mut f64, unit: &str, range: std::ops::RangeInclusive<f64>, step: f64, decimals: usize, w: f32) -> bool {
+    let r = ui.allocate_exact_size(egui::vec2(14.0, 22.0), egui::Sense::hover()).1.on_hover_text(tip);
+    icons::paint(ui.painter(), egui::Rect::from_center_size(r.rect.center(), egui::vec2(13.0, 13.0)), icon, theme::TEXT_DIM);
+    kit::number(ui, v, unit, range, step, decimals, w)
+}
+
+/// Tombol ikon kecil yang bisa aktif/nonaktif.
+fn toggle(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> bool {
+    icons::button(ui, icon, 22.0, on, tip).clicked()
+}
+
+/// Tombol teks kecil yang bisa aktif/nonaktif (TT, Tᴛ).
+fn text_toggle(ui: &mut Ui, label: &str, on: bool, tip: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+    let bg = if on { theme::ACCENT } else if resp.hovered() { theme::BG_HOVER } else { egui::Color32::TRANSPARENT };
+    ui.painter().rect_filled(r, 4.0, bg);
+    let fg = if on { egui::Color32::WHITE } else { theme::TEXT_DIM };
+    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::new(10.5, theme::bold()), fg);
+    resp.on_hover_text(tip).clicked()
+}
+
+fn kerning_label(k: tataletak_doc::Kerning) -> String {
+    match k {
+        tataletak_doc::Kerning::Metrics => "Metrik".into(),
+        tataletak_doc::Kerning::Optical => "Optik".into(),
+        tataletak_doc::Kerning::None => "0".into(),
+        tataletak_doc::Kerning::Manual(v) => format!("{v:.0}"),
+    }
+}
+
+/// Bilah Kontrol teks dua baris seperti InDesign (Essentials Classic): karakter lalu paragraf.
 fn text_controls(app: &mut Studio, ui: &mut Ui, t: TextState) {
     let fonts = font_list(app);
-    if let Some(f) = kit::combo(ui, "cb-font", &t.font, &fonts, 170.0) {
-        apply_char(app, json!({ "fontFamily": f }));
-    }
-    let styles: Vec<String> = ["Regular", "Italic", "Bold", "Bold Italic", "Light", "Medium", "Semibold", "Black"].iter().map(|s| s.to_string()).collect();
-    if let Some(s) = kit::combo(ui, "cb-style", &t.style, &styles, 100.0) {
-        apply_char(app, json!({ "fontStyle": s }));
-    }
-    icons::small(ui, Icon::FontSize, theme::TEXT_DIM);
-    let mut size = t.size;
-    if kit::num(ui, &mut size, "pt", 1.0..=1296.0, 0.25) {
-        apply_char(app, json!({ "size": size }));
-    }
-    icons::small(ui, Icon::Leading, theme::TEXT_DIM);
-    let mut leading = t.leading.unwrap_or(t.size * 1.2);
-    if kit::num(ui, &mut leading, "pt", 0.0..=5000.0, 0.25) {
-        apply_char(app, json!({ "leading": { "kind": "points", "value": leading } }));
-    }
+    let (para_styles, char_styles) = app
+        .session
+        .active()
+        .map(|st| {
+            let p: Vec<String> = st.doc.styles.paragraph.iter().map(|x| x.name.clone()).collect();
+            let c: Vec<String> = st.doc.styles.character.iter().map(|x| x.name.clone()).collect();
+            (p, c)
+        })
+        .unwrap_or_default();
+    let ch = std::cell::RefCell::new(Vec::<serde_json::Value>::new());
+    let pa = std::cell::RefCell::new(Vec::<serde_json::Value>::new());
+    let runs = std::cell::RefCell::new(Vec::<(&'static str, serde_json::Value)>::new());
+    let styles: Vec<String> = ["Regular", "Italic", "Medium", "Medium Italic", "Semibold", "Semibold Italic", "Bold", "Bold Italic", "Light", "Light Italic", "Black"].iter().map(|s| s.to_string()).collect();
+
+    // Huruf dan gaya huruf.
+    stack(
+        ui,
+        |ui| {
+            if let Some(f) = kit::font_combo(ui, "cb-font", &t.font, &fonts, 150.0) {
+                ch.borrow_mut().push(json!({ "fontFamily": f }));
+            }
+        },
+        |ui| {
+            if let Some(s) = kit::combo(ui, "cb-style", &t.style, &styles, 150.0) {
+                ch.borrow_mut().push(json!({ "fontStyle": s }));
+            }
+        },
+    );
     group_sep(ui);
+    // Ukuran dan spasi baris.
+    stack(
+        ui,
+        |ui| {
+            let mut size = t.size;
+            if field(ui, Icon::FontSize, "Ukuran huruf", &mut size, "pt", 1.0..=1296.0, 0.5, 1, 62.0) {
+                ch.borrow_mut().push(json!({ "size": size }));
+            }
+        },
+        |ui| {
+            let mut leading = t.leading.unwrap_or(t.size * 1.2);
+            if field(ui, Icon::Leading, "Spasi baris (leading)", &mut leading, "pt", 0.0..=5000.0, 0.5, 1, 62.0) {
+                ch.borrow_mut().push(json!({ "leading": { "kind": "points", "value": leading } }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Kapital, posisi, garis, tebal/miring.
     let bold = selinfo::is_bold(&t.style);
     let italic = selinfo::is_italic(&t.style);
-    if let Some(i) = kit::segmented(
+    stack(
         ui,
-        &[
-            (Seg::Icon(Icon::Bold), "Tebal", bold),
-            (Seg::Icon(Icon::Italic), "Miring", italic),
-            (Seg::Icon(Icon::Underline), "Garis bawah", t.underline),
-            (Seg::Icon(Icon::Strike), "Coret", t.strike),
-        ],
-    ) {
-        match i {
-            0 => apply_char(app, json!({ "fontStyle": selinfo::with_flags(!bold, italic) })),
-            1 => apply_char(app, json!({ "fontStyle": selinfo::with_flags(bold, !italic) })),
-            2 => apply_char(app, json!({ "underline": !t.underline })),
-            _ => apply_char(app, json!({ "strikethrough": !t.strike })),
-        }
-    }
+        |ui| {
+            use tataletak_doc::{Capitalization as C, Position as P};
+            if text_toggle(ui, "TT", t.caps == C::AllCaps, "Kapital semua") {
+                ch.borrow_mut().push(json!({ "capitalization": if t.caps == C::AllCaps { "normal" } else { "allCaps" } }));
+            }
+            if toggle(ui, Icon::Superscript, t.position == P::Superscript, "Superskrip") {
+                ch.borrow_mut().push(json!({ "position": if t.position == P::Superscript { "normal" } else { "superscript" } }));
+            }
+            if toggle(ui, Icon::Underline, t.underline, "Garis bawah") {
+                ch.borrow_mut().push(json!({ "underline": !t.underline }));
+            }
+            if toggle(ui, Icon::Bold, bold, "Tebal") {
+                ch.borrow_mut().push(json!({ "fontStyle": selinfo::with_flags(!bold, italic) }));
+            }
+        },
+        |ui| {
+            use tataletak_doc::{Capitalization as C, Position as P};
+            if text_toggle(ui, "Tᴛ", t.caps == C::SmallCaps, "Kapital kecil") {
+                ch.borrow_mut().push(json!({ "capitalization": if t.caps == C::SmallCaps { "normal" } else { "smallCaps" } }));
+            }
+            if toggle(ui, Icon::Subscript, t.position == P::Subscript, "Subskrip") {
+                ch.borrow_mut().push(json!({ "position": if t.position == P::Subscript { "normal" } else { "subscript" } }));
+            }
+            if toggle(ui, Icon::Strike, t.strike, "Coret") {
+                ch.borrow_mut().push(json!({ "strikethrough": !t.strike }));
+            }
+            if toggle(ui, Icon::Italic, italic, "Miring") {
+                ch.borrow_mut().push(json!({ "fontStyle": selinfo::with_flags(bold, !italic) }));
+            }
+        },
+    );
     group_sep(ui);
-    let aligns = [(Icon::AlignLeft, "left", "Rata kiri"), (Icon::AlignCenter, "center", "Rata tengah"), (Icon::AlignRight, "right", "Rata kanan"), (Icon::Justify, "leftJustified", "Rata kiri-kanan")];
+    // Kerning dan tracking.
+    stack(
+        ui,
+        |ui| {
+            let r = ui.allocate_exact_size(egui::vec2(14.0, 22.0), egui::Sense::hover()).1.on_hover_text("Kerning");
+            icons::paint(ui.painter(), egui::Rect::from_center_size(r.rect.center(), egui::vec2(13.0, 13.0)), Icon::Kerning, theme::TEXT_DIM);
+            let items: Vec<String> = ["Metrik", "Optik", "0"].iter().map(|s| s.to_string()).collect();
+            if let Some(k) = kit::combo(ui, "cb-kern", &kerning_label(t.kerning), &items, 62.0) {
+                let kind = match k.as_str() {
+                    "Optik" => "optical",
+                    "0" => "none",
+                    _ => "metrics",
+                };
+                ch.borrow_mut().push(json!({ "kerning": { "kind": kind } }));
+            }
+        },
+        |ui| {
+            let mut tr = t.tracking;
+            if field(ui, Icon::Tracking, "Tracking (1/1000 em)", &mut tr, "", -1000.0..=10000.0, 5.0, 0, 62.0) {
+                ch.borrow_mut().push(json!({ "tracking": tr }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Skala vertikal dan horizontal.
+    stack(
+        ui,
+        |ui| {
+            let mut v = t.v_scale * 100.0;
+            if field(ui, Icon::VScale, "Skala vertikal", &mut v, "%", 1.0..=1000.0, 1.0, 0, 58.0) {
+                ch.borrow_mut().push(json!({ "vScale": v / 100.0 }));
+            }
+        },
+        |ui| {
+            let mut h = t.h_scale * 100.0;
+            if field(ui, Icon::HScale, "Skala horizontal", &mut h, "%", 1.0..=1000.0, 1.0, 0, 58.0) {
+                ch.borrow_mut().push(json!({ "hScale": h / 100.0 }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Geser garis dasar dan kemiringan.
+    stack(
+        ui,
+        |ui| {
+            let mut b = t.baseline_shift;
+            if field(ui, Icon::Baseline, "Geser garis dasar (baseline shift)", &mut b, "pt", -5000.0..=5000.0, 0.5, 1, 58.0) {
+                ch.borrow_mut().push(json!({ "baselineShift": b }));
+            }
+        },
+        |ui| {
+            let mut k = t.skew;
+            if field(ui, Icon::Skew, "Miring palsu (skew)", &mut k, "°", -85.0..=85.0, 1.0, 0, 58.0) {
+                ch.borrow_mut().push(json!({ "skew": k }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Gaya karakter dan bahasa.
+    stack(
+        ui,
+        |ui| {
+            let r = ui.allocate_exact_size(egui::vec2(14.0, 22.0), egui::Sense::hover()).1.on_hover_text("Gaya karakter");
+            icons::paint(ui.painter(), egui::Rect::from_center_size(r.rect.center(), egui::vec2(13.0, 13.0)), Icon::Text, theme::TEXT_DIM);
+            let cur = if t.char_style.is_empty() || t.char_style == "[None]" { "[Tanpa gaya]".to_string() } else { t.char_style.clone() };
+            if let Some(n) = kit::combo(ui, "cb-cstyle", &cur, &char_styles, 120.0) {
+                runs.borrow_mut().push(("style.character.apply", json!({ "name": n })));
+            }
+        },
+        |ui| {
+            let r = ui.allocate_exact_size(egui::vec2(14.0, 22.0), egui::Sense::hover()).1.on_hover_text("Bahasa (ejaan dan pemenggalan kata)");
+            icons::paint(ui.painter(), egui::Rect::from_center_size(r.rect.center(), egui::vec2(13.0, 13.0)), Icon::Language, theme::TEXT_DIM);
+            let langs: Vec<String> = ["Indonesian", "English: USA", "English: UK", "[No Language]"].iter().map(|s| s.to_string()).collect();
+            if let Some(l) = kit::combo(ui, "cb-lang", &t.language, &langs, 120.0) {
+                ch.borrow_mut().push(json!({ "language": l }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Paragraf: perataan.
     let cur = align_name(t.align);
-    let items: Vec<(Seg, &str, bool)> = aligns.iter().map(|(i, a, tip)| (Seg::Icon(*i), *tip, *a == cur)).collect();
-    if let Some(i) = kit::segmented(ui, &items) {
-        apply_para(app, json!({ "align": aligns[i].1 }));
-    }
+    stack(
+        ui,
+        |ui| {
+            for (icon, a, tip) in [(Icon::AlignLeft, "left", "Rata kiri"), (Icon::AlignCenter, "center", "Rata tengah"), (Icon::AlignRight, "right", "Rata kanan"), (Icon::Justify, "leftJustified", "Rata kiri-kanan, baris akhir rata kiri")] {
+                if toggle(ui, icon, cur == a, tip) {
+                    pa.borrow_mut().push(json!({ "align": a }));
+                }
+            }
+        },
+        |ui| {
+            for (label, a, tip) in [("≡c", "centerJustified", "Rata kiri-kanan, baris akhir di tengah"), ("≡r", "rightJustified", "Rata kiri-kanan, baris akhir rata kanan"), ("≡", "fullyJustified", "Rata kiri-kanan penuh (termasuk baris akhir)"), ("⇥", "towardsSpine", "Rata ke arah punggung buku")] {
+                if text_toggle(ui, label, cur == a, tip) {
+                    pa.borrow_mut().push(json!({ "align": a }));
+                }
+            }
+        },
+    );
     group_sep(ui);
-    icons::small(ui, Icon::IndentFirst, theme::TEXT_DIM);
-    let mut first = t.first_indent;
-    if kit::num(ui, &mut first, "pt", -5000.0..=5000.0, 0.25) {
-        apply_para(app, json!({ "firstLineIndent": first }));
+    // Paragraf: inden.
+    stack(
+        ui,
+        |ui| {
+            let mut v = t.left_indent;
+            if field(ui, Icon::IndentLeft, "Inden kiri", &mut v, "pt", 0.0..=5000.0, 1.0, 1, 58.0) {
+                pa.borrow_mut().push(json!({ "leftIndent": v }));
+            }
+            let mut f = t.first_indent;
+            if field(ui, Icon::IndentFirst, "Inden baris pertama", &mut f, "pt", -5000.0..=5000.0, 1.0, 1, 58.0) {
+                pa.borrow_mut().push(json!({ "firstLineIndent": f }));
+            }
+        },
+        |ui| {
+            let mut v = t.right_indent;
+            if field(ui, Icon::IndentRight, "Inden kanan", &mut v, "pt", 0.0..=5000.0, 1.0, 1, 58.0) {
+                pa.borrow_mut().push(json!({ "rightIndent": v }));
+            }
+            let mut d = t.drop_cap_lines as f64;
+            if field(ui, Icon::Type, "Huruf awal besar (drop cap): jumlah baris", &mut d, "", 0.0..=25.0, 1.0, 0, 58.0) {
+                pa.borrow_mut().push(json!({ "dropCapLines": d as u32, "dropCapChars": if d > 0.0 { 1 } else { 0 } }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Paragraf: spasi sebelum/sesudah.
+    stack(
+        ui,
+        |ui| {
+            let mut v = t.space_before;
+            if field(ui, Icon::SpaceBefore, "Spasi sebelum paragraf", &mut v, "pt", 0.0..=5000.0, 1.0, 1, 58.0) {
+                pa.borrow_mut().push(json!({ "spaceBefore": v }));
+            }
+        },
+        |ui| {
+            let mut v = t.space_after;
+            if field(ui, Icon::SpaceAfter, "Spasi sesudah paragraf", &mut v, "pt", 0.0..=5000.0, 1.0, 1, 58.0) {
+                pa.borrow_mut().push(json!({ "spaceAfter": v }));
+            }
+        },
+    );
+    group_sep(ui);
+    // Gaya paragraf dan pemenggalan.
+    stack(
+        ui,
+        |ui| {
+            let r = ui.allocate_exact_size(egui::vec2(14.0, 22.0), egui::Sense::hover()).1.on_hover_text("Gaya paragraf");
+            icons::paint(ui.painter(), egui::Rect::from_center_size(r.rect.center(), egui::vec2(13.0, 13.0)), Icon::Styles, theme::TEXT_DIM);
+            let cur = if t.para_style.is_empty() { "[Paragraf dasar]".to_string() } else { t.para_style.clone() };
+            if let Some(n) = kit::combo(ui, "cb-pstyle", &cur, &para_styles, 130.0) {
+                runs.borrow_mut().push(("style.paragraph.apply", json!({ "name": n })));
+            }
+        },
+        |ui| {
+            let mut h = t.hyphenate;
+            if ui.checkbox(&mut h, RichText::new("Pemenggalan").size(11.0)).on_hover_text("Pemenggalan kata otomatis").changed() {
+                pa.borrow_mut().push(json!({ "hyphenate": h }));
+            }
+        },
+    );
+    for a in ch.into_inner() {
+        apply_char(app, a);
     }
-    icons::small(ui, Icon::SpaceAfter, theme::TEXT_DIM);
-    let mut after = t.space_after;
-    if kit::num(ui, &mut after, "pt", 0.0..=5000.0, 0.25) {
-        apply_para(app, json!({ "spaceAfter": after }));
+    for a in pa.into_inner() {
+        apply_para(app, a);
     }
-    kit::right(ui, |ui| {
-        ui.label(RichText::new(format!("Gaya: {}", if t.para_style.is_empty() { "[Paragraf dasar]" } else { &t.para_style })).color(theme::TEXT_DIM));
-    });
+    for (id, p) in runs.into_inner() {
+        app.run(id, p);
+    }
 }
 
 pub fn align_name(a: Align) -> &'static str {

@@ -652,6 +652,19 @@ impl Document {
         None
     }
 
+    /// Cycle visible, unlocked objects under a point, including objects behind text frames.
+    pub fn hit_item_below(&self, si: usize, p: Point, tol: f64, after: Option<ItemId>) -> Option<ItemId> {
+        let sp = self.spreads.get(si)?;
+        let mut items: Vec<_> = sp.items.iter().collect();
+        items.sort_by_key(|it| self.layer_rank(it.layer));
+        let hits: Vec<_> = items.into_iter().rev().filter(|it| {
+            let layer = self.layer(it.layer);
+            !it.locked && !it.hidden && !layer.is_some_and(|l| !l.visible || l.locked) && item_hit(it, p, tol)
+        }).map(|it| it.id).collect();
+        let next = after.and_then(|id| hits.iter().position(|hit| *hit == id)).map_or(0, |i| i + 1);
+        hits.get(next).or_else(|| hits.first()).copied()
+    }
+
     /// Hit test on a parent spread (master page): like [`Self::hit_item`], but also skips locked
     /// items. Items on hidden or locked layers can't be picked there either.
     pub fn hit_parent_item(&self, sr: SpreadRef, p: Point, tol: f64) -> Option<ItemId> {
