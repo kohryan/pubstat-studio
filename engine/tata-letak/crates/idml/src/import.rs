@@ -582,6 +582,9 @@ impl<'r> Importer<'r> {
             self.spreads.push(sp);
         }
         // Sections. A section whose AlternateLayout differs from the one before starts that layout.
+        let page_names: HashMap<_, _> = top.iter().filter_map(TopLevelNode::spread).flat_map(|sp| sp.pages()).filter_map(|p| {
+            Some((p.self_id()?.to_string(), p.values.get("Name")?.to_string()))
+        }).collect();
         let mut last_layout: Option<String> = None;
         for e in top_els_of(top, TopKind::Section) {
             let Some(start) = e.get("PageStart").and_then(|p| self.page_index.get(p)).copied() else { continue };
@@ -590,10 +593,22 @@ impl<'r> Importer<'r> {
             // A section without one stays in the layout before it.
             last_layout = layout.or(last_layout.take());
             let cont = e.get("ContinueNumbering") != Some("false");
+            let style = e.prop("PageNumberStyle").map(|s| names::number_style_in(s.trim())).unwrap_or_default();
+            // Book chapters omit PageNumberStart when continuing. Page.Name still carries the
+            // composed folio, which must survive opening the chapter outside its original book.
+            let first_number = e.num("PageNumberStart").or_else(|| {
+                let name = page_names.get(e.get("PageStart")?)?;
+                let name = name.strip_prefix(e.get("SectionPrefix").unwrap_or("")).unwrap_or(name);
+                name.parse::<u32>().ok().filter(|n| *n > 0).or_else(|| (1..=3999).find(|n| style.format(*n) == name)).map(f64::from)
+            }).unwrap_or(1.0).max(1.0) as u32;
+            if start == 0 {
+                // A document whose numbering continues keeps doing so in a book.
+                self.settings.book_restart = !cont;
+            }
             self.sections.push(Section {
                 start,
-                start_number: if cont && start > 0 { None } else { Some(e.num("PageNumberStart").unwrap_or(1.0).max(1.0) as u32) },
-                style: e.prop("PageNumberStyle").map(|s| names::number_style_in(s.trim())).unwrap_or_default(),
+                start_number: if cont && start > 0 { None } else { Some(first_number) },
+                style,
                 prefix: e.get("SectionPrefix").unwrap_or("").to_string(),
                 marker: e.get("Marker").unwrap_or("").to_string(),
                 include_prefix: e.get("IncludeSectionPrefix") == Some("true"),

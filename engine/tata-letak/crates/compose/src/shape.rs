@@ -238,7 +238,7 @@ pub(crate) struct StyleTable<'a> {
 }
 
 impl StyleTable<'_> {
-    fn intern(&mut self, db: &ScopedFonts<'_>, p: &CharProps) -> u32 {
+    pub(crate) fn intern(&mut self, db: &ScopedFonts<'_>, p: &CharProps) -> u32 {
         // Kenten are drawn in a run style of their own (Kenten Color); it has no kenten itself.
         let kenten_mark = if p.kenten {
             use tataletak_doc::cjk_settings::AdornmentOverprint as O;

@@ -30,7 +30,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
             let spec = &mut *cell.borrow_mut();
             spec_form(ui, spec, "tbl-bps");
             ui.add_space(8.0);
-            let btn = egui::Button::new(egui::RichText::new("Sisipkan tabel BPS").strong().color(egui::Color32::WHITE)).fill(crate::theme::ACCENT).min_size(egui::vec2(ui.available_width(), 30.0)).corner_radius(7);
+            let btn = egui::Button::new(egui::RichText::new("Sisipkan tabel BPS").strong().family(crate::theme::bold()).color(egui::Color32::WHITE)).fill(crate::theme::ACCENT).min_size(egui::vec2(ui.available_width(), 30.0)).corner_radius(2);
             if ui.add_enabled(app.session.active().is_some(), btn).on_hover_text("Di titik sisip teks; tanpa titik sisip, dibuat bingkai teks baru di halaman yang tampil").clicked() {
                 // Panel Tabel selalu tabel isi; lampiran lewat panel/menu Lampiran.
                 let spec = crate::bpstable::Spec { appendix: false, ..spec.clone() };
@@ -173,10 +173,9 @@ pub fn caption_settings(app: &mut Studio, ui: &mut Ui, kind: crate::captions::Ki
 /// Formulir tabel BPS (dipakai panel Tabel dan dialog Tabel › Tabel BPS baru).
 pub fn spec_form(ui: &mut Ui, spec: &mut crate::bpstable::Spec, id: &str) {
     use crate::bpstable::StubPreset;
-    let w = kit::field_w(ui);
     kit::grid(ui, id, |ui| {
         kit::label(ui, if spec.appendix { "Judul lampiran" } else { "Judul tabel" });
-        ui.add(egui::TextEdit::multiline(&mut spec.title).desired_rows(2).desired_width(w));
+        ui.add(egui::TextEdit::multiline(&mut spec.title).desired_rows(2).desired_width(kit::field_w(ui)));
         ui.end_row();
 
         // --- Baris (stub)
@@ -186,7 +185,7 @@ pub fn spec_form(ui: &mut Ui, spec: &mut crate::bpstable::Spec, id: &str) {
             StubPreset::Provinces => "Provinsi (38)".to_string(),
             StubPreset::Regencies(_) => "Kabupaten/Kota".to_string(),
         };
-        egui::ComboBox::from_id_salt(format!("{id}-preset")).selected_text(current).width(w).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(format!("{id}-preset")).selected_text(current).width(kit::field_w(ui)).show_ui(ui, |ui| {
             if ui.selectable_label(spec.preset == StubPreset::Custom, "Isian bebas").clicked() {
                 spec.preset = StubPreset::Custom;
             }
@@ -205,7 +204,7 @@ pub fn spec_form(ui: &mut Ui, spec: &mut crate::bpstable::Spec, id: &str) {
         if let StubPreset::Regencies(code) = &mut spec.preset {
             kit::label(ui, "Provinsi");
             let name = crate::regions::PROVINCES.iter().find(|(c, _)| c == code).map_or("", |(_, n)| *n);
-            egui::ComboBox::from_id_salt(format!("{id}-prov")).selected_text(format!("{code} {name}")).width(w).height(360.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(format!("{id}-prov")).selected_text(format!("{code} {name}")).width(kit::field_w(ui)).height(360.0).show_ui(ui, |ui| {
                 for (c, n) in crate::regions::PROVINCES {
                     if ui.selectable_label(code == c, format!("{c}  {n}")).clicked() {
                         *code = c.to_string();
@@ -215,7 +214,7 @@ pub fn spec_form(ui: &mut Ui, spec: &mut crate::bpstable::Spec, id: &str) {
             ui.end_row();
         }
         kit::label(ui, "Judul stub");
-        ui.add(egui::TextEdit::singleline(&mut spec.stub).desired_width(w));
+        ui.add(egui::TextEdit::singleline(&mut spec.stub).desired_width(kit::field_w(ui)));
         ui.end_row();
         if spec.preset == StubPreset::Custom {
             let mut r = spec.rows as f64;
@@ -243,7 +242,7 @@ pub fn spec_form(ui: &mut Ui, spec: &mut crate::bpstable::Spec, id: &str) {
                 s2.total_label().unwrap_or_default()
             }),
         };
-        ui.checkbox(&mut spec.total_row, format!("Tambahkan \"{total}\" di akhir"));
+        ui.checkbox(&mut spec.total_row, format!("Tambahkan \"{total}\""));
         ui.end_row();
 
         // --- Kolom
@@ -299,14 +298,14 @@ pub fn spec_form(ui: &mut Ui, spec: &mut crate::bpstable::Spec, id: &str) {
         ui.end_row();
         if spec.colored {
             kit::label(ui, "Baris selang");
-            ui.checkbox(&mut spec.zebra, "Warna lembut tiap baris kedua");
+            ui.checkbox(&mut spec.zebra, "Warna baris berselang");
             ui.end_row();
         }
         kit::label(ui, "Catatan");
-        ui.add(egui::TextEdit::singleline(&mut spec.note).hint_text("opsional").desired_width(w));
+        ui.add(egui::TextEdit::singleline(&mut spec.note).hint_text("opsional").desired_width(kit::field_w(ui)));
         ui.end_row();
         kit::label(ui, "Sumber");
-        ui.add(egui::TextEdit::multiline(&mut spec.source).hint_text("kosong = sumber bawaan").desired_rows(2).desired_width(w));
+        ui.add(egui::TextEdit::multiline(&mut spec.source).hint_text("kosong = sumber bawaan").desired_rows(2).desired_width(kit::field_w(ui)));
         ui.end_row();
     });
 }
@@ -339,7 +338,7 @@ pub fn dialog(app: &mut Studio, ctx: &egui::Context) {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let btn = egui::Button::new(egui::RichText::new("Sisipkan tabel").strong().color(egui::Color32::WHITE)).fill(crate::theme::ACCENT).min_size(egui::vec2(140.0, 30.0)).corner_radius(7);
+                let btn = egui::Button::new(egui::RichText::new("Sisipkan tabel").strong().family(crate::theme::bold()).color(egui::Color32::WHITE)).fill(crate::theme::ACCENT).min_size(egui::vec2(140.0, 30.0)).corner_radius(2);
                 if ui.add(btn).clicked() {
                     insert = true;
                 }

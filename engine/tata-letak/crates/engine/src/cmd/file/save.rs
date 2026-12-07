@@ -169,6 +169,24 @@ mod save_tests {
     use crate::Session;
     use crate::cmd::file::FAIL_TO_BYTES;
 
+    #[test]
+    fn implicit_native_save_never_replaces_interchange_sources() {
+        let dir = std::env::temp_dir().join(format!("dc-save-interchange-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for ext in ["docx", "pdf", "indd", "indb"] {
+            let path = dir.join(format!("source.{ext}"));
+            std::fs::write(&path, b"original source").unwrap();
+            let mut s = Session::new();
+            s.execute("file.new", &json!({})).unwrap();
+            s.doc_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
+            s.execute("frame.create", &json!({"rect": [40, 40, 300, 100], "content": "text", "text": "edit"})).unwrap();
+            assert!(s.execute("file.save", &json!({})).is_err());
+            assert!(s.doc().unwrap().is_dirty());
+            assert_eq!(std::fs::read(&path).unwrap(), b"original source");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Saving over an existing document replaces it whole and leaves nothing beside it.
     #[test]
     fn save_replaces_the_existing_file_without_leftovers() {

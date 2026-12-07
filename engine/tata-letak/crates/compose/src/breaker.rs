@@ -985,6 +985,12 @@ pub fn greedy(
                 brk = Some((end, hyphen, false));
                 break;
             }
+            // A tab whose stop lies past the line end moves to the next line, taking the text
+            // after it along (Word; InDesign likewise sets such a tab on the next line).
+            if g.ch == '\t' && i > start && x + adv > w + FIT_EPS {
+                brk = Some((i, false, false));
+                break;
+            }
             if x + adv - hang_r > w + available.max(0.0) + FIT_EPS
                 && i > start
                 && (last_ok.is_some() || glyphs.get(i - 1).is_none_or(|p| p.break_after != Some(false) && !p.no_break))

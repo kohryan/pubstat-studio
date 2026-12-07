@@ -31,7 +31,7 @@ pub fn tool_label(id: &str) -> &'static str {
 }
 
 fn item(ui: &mut Ui, label: &str, key: &str) -> bool {
-    let text = if key.is_empty() { label.to_string() } else { format!("{label}\t{key}") };
+    let text = label.to_string();
     ui.add(egui::Button::new(text).shortcut_text(key).frame(false).min_size(egui::vec2(220.0, 0.0))).clicked()
 }
 
@@ -51,9 +51,23 @@ pub fn menu_bar(app: &mut Studio, ui: &mut Ui) {
                 ui.close();
             }
             if item(ui, "Buka…", "⌘O") {
-                if let Some(p) = rfd::FileDialog::new().add_filter("Publikasi", &["pubstat", "designcraft", "idml", "indd"]).pick_file() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("Publikasi", crate::app::OPEN_FILE_EXTENSIONS).pick_file() {
                     app.open(&p);
                 }
+                ui.close();
+            }
+            ui.separator();
+            if item(ui, "Buku baru…", "") {
+                crate::bookui::new_book(app);
+                ui.close();
+            }
+            if item(ui, "Buka buku… (.pubbook, .indb)", "") {
+                crate::bookui::pick_and_open(app);
+                ui.close();
+            }
+            if app.session.book.is_some() && item(ui, "Tampilkan panel Buku", "") {
+                app.book.shown = true;
+                app.book.expand = Some(true);
                 ui.close();
             }
             ui.separator();
@@ -75,10 +89,19 @@ pub fn menu_bar(app: &mut Studio, ui: &mut Ui) {
                 app.export_pdf();
                 ui.close();
             }
+            if item(ui, "Ekspor Word (.docx)…", "") {
+                app.export_docx();
+                ui.close();
+            }
             ui.separator();
             cmd(app, ui, "Pengaturan dokumen…", "", "layout.documentSetup", json!({}));
             if item(ui, "Tutup dokumen", "⌘W") {
                 crate::tabs::close_active(app);
+                ui.close();
+            }
+            ui.separator();
+            if item(ui, "Tentang Pusaka Studio & yang baru…", "") {
+                crate::welcome::open(ui.ctx());
                 ui.close();
             }
         });
@@ -95,7 +118,7 @@ pub fn menu_bar(app: &mut Studio, ui: &mut Ui) {
                 ui.close();
             }
             if item(ui, "Tempel", "⌘V") {
-                app.paste(None);
+                app.request_paste(ui.ctx());
                 ui.close();
             }
             cmd(app, ui, "Tempel di tempat", "", "edit.pasteInPlace", json!({}));
@@ -222,7 +245,10 @@ pub fn menu_bar(app: &mut Studio, ui: &mut Ui) {
                 app.panel = Panel::Pages;
                 ui.close();
             }
-            cmd(app, ui, "Sisipkan halaman", "", "layout.pages.insert", json!({ "count": 1 }));
+            if item(ui, "Sisipkan halaman", "") {
+                crate::panels::insert_pages(app, ui.ctx(), false, None);
+                ui.close();
+            }
             cmd(app, ui, "Margin & kolom…", "", "layout.marginsAndColumns", json!({}));
             ui.separator();
             if item(ui, "Perbarui daftar isi, tabel & gambar", "") {
@@ -275,7 +301,8 @@ pub fn menu_bar(app: &mut Studio, ui: &mut Ui) {
                 ui.close();
             }
             if item(ui, "Ukuran sebenarnya", "⌘1") {
-                app.canvas.set_zoom_centered(1.0);
+                let z = crate::canvas::actual_size(ui.ctx());
+                app.canvas.set_zoom_centered(z);
                 ui.close();
             }
             if item(ui, "Perbesar", "⌘+") {
@@ -288,10 +315,21 @@ pub fn menu_bar(app: &mut Studio, ui: &mut Ui) {
                 app.canvas.set_zoom_centered(z);
                 ui.close();
             }
+            ui.menu_button("Ukuran antarmuka", |ui| {
+                let now = ui.ctx().zoom_factor();
+                for (label, k) in crate::theme::UI_SIZES {
+                    let z = crate::theme::UI_SCALE * k;
+                    if ui.radio((now - z).abs() < 0.01, label).clicked() {
+                        ui.ctx().set_zoom_factor(z);
+                        ui.close();
+                    }
+                }
+            });
             ui.separator();
             let sn = &mut app.canvas.snap;
             ui.checkbox(&mut sn.snap_to_guides, "Snap ke tepi halaman, margin & panduan");
             ui.checkbox(&mut sn.snap_to_document_grid, "Snap ke grid dokumen");
+            ui.checkbox(&mut app.canvas.show_rulers, "Tampilkan penggaris (⌘R)");
             ui.checkbox(&mut app.canvas.show_grid, "Tampilkan grid dokumen");
             ui.separator();
             let sn = &mut app.canvas.snap;

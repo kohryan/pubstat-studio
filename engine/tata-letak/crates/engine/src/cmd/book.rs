@@ -51,7 +51,33 @@ fn chapters(b: &Book) -> Result<Vec<String>> {
     b.documents.iter().map(|path| chapter(b, path)).collect()
 }
 
+/// Reads a chapter kept in another program's format (Word, InDesign, PDF): set by the app,
+/// which has those readers. The file is only read; books never write such chapters.
+pub type ExternalReader = fn(&str) -> std::result::Result<tataletak_doc::Document, String>;
+static EXTERNAL_READER: std::sync::OnceLock<ExternalReader> = std::sync::OnceLock::new();
+
+/// Registers the reader for external chapters (once, at startup).
+pub fn set_external_reader(f: ExternalReader) {
+    let _ = EXTERNAL_READER.set(f);
+}
+
+/// A chapter in the app's own format, which book updates may rewrite. Everything else (IDML,
+/// Word, InDesign, PDF) is an external original: read for page counts and PDF, never written.
+pub fn is_native_chapter(path: &str) -> bool {
+    let ext = std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "pubstat" | "designcraft")
+}
+
+fn is_external_format(path: &str) -> bool {
+    let ext = std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "docx" | "doc" | "dotx" | "indd" | "pdf")
+}
+
 fn load(path: &str) -> Result<tataletak_doc::Document> {
+    if is_external_format(path) {
+        let reader = EXTERNAL_READER.get().ok_or_else(|| EngineError::Other(format!("{path}: no reader for this format")))?;
+        return reader(path).map_err(|e| EngineError::Other(format!("{path}: {e}")));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     let bytes = crate::io::read_file(path).map_err(EngineError::Other)?;
     #[cfg(target_arch = "wasm32")]
@@ -164,9 +190,19 @@ fn paginate(s: &Session) -> Result<Value> {
     let mut next = 1u32;
     let mut chapter = 0u32;
     let mut chapters = Vec::with_capacity(b.documents.len());
+    let mut external = 0usize;
     for path in &self::chapters(b)? {
-        writable_chapter(s, path, "book.paginate")?;
+        let native = is_native_chapter(path);
+        if native {
+            writable_chapter(s, path, "book.paginate")?;
+        } else {
+            external += 1;
+        }
         let mut d = load(path)?;
+        if d.settings.book_restart {
+            // Start Page Numbering at: the document keeps its own start, the next one follows it.
+            next = d.sections.iter().find(|x| x.start == 0).and_then(|x| x.start_number).unwrap_or(1).max(1);
+        }
         start_at(&mut d, next);
         let pages = u32::try_from(d.page_count()).map_err(|_| bad("book.paginate", "too many pages for continuous numbering"))?;
         next = next.checked_add(pages).ok_or_else(|| bad("book.paginate", "too many pages for continuous numbering"))?;
@@ -177,10 +213,13 @@ fn paginate(s: &Session) -> Result<Value> {
         };
         d.settings.chapter_number = chapter;
         chapters.push(d.chapter_label());
-        batch.stage(path, &d)?;
+        // External originals keep their files; their numbering is applied when exporting.
+        if native {
+            batch.stage(path, &d)?;
+        }
     }
     batch.commit()?;
-    Ok(json!({"pages": next - 1, "chapters": chapters}))
+    Ok(json!({"pages": next - 1, "chapters": chapters, "external": external}))
 }
 
 /// `list` with only the last entry of each name, in the order of those last entries.
@@ -210,6 +249,10 @@ fn sync_styles(s: &Session) -> Result<Value> {
     let mut n = 0;
     for (i, path) in paths.iter().enumerate() {
         if i == b.style_source {
+            continue;
+        }
+        if !is_native_chapter(path) {
+            // Word/InDesign/PDF originals are never rewritten.
             continue;
         }
         writable_chapter(s, path, "book.syncStyles")?;
@@ -308,8 +351,9 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         cmd!(noundo "book.add", "Add Document", [], None, "{path, at?: index}", has_book, |s, p| {
             let path = str_param(p, "path").ok_or_else(|| bad("book.add", "`path` required"))?.to_string();
-            load(&path)?;
             let mut b = s.book.as_ref().ok_or_else(no_book)?.clone();
+            // A name relative to the book's folder is kept as written.
+            load(&chapter(&b, &path)?)?;
             let at = p.get("at").and_then(Value::as_u64).map_or(b.documents.len(), |i| (i as usize).min(b.documents.len()));
             // Keep a valid existing source attached to its chapter when inserting before it.
             let shift_source = b.style_source < b.documents.len() && at <= b.style_source;
@@ -338,6 +382,23 @@ pub fn specs() -> Vec<CommandSpec> {
             s.book = Some(b);
             ok()
         }),
+        cmd!(noundo "book.move", "Move Document", [], None, "{from, to} — reorder a document in the book", has_book, |s, p| {
+            let from = p.get("from").and_then(Value::as_u64).ok_or_else(|| bad("book.move", "`from` required"))? as usize;
+            let to = p.get("to").and_then(Value::as_u64).ok_or_else(|| bad("book.move", "`to` required"))? as usize;
+            let mut b = s.book.as_ref().ok_or_else(no_book)?.clone();
+            if from >= b.documents.len() || to >= b.documents.len() {
+                return Err(bad("book.move", "no such document"));
+            }
+            let source = b.documents.get(b.style_source).cloned();
+            let d = b.documents.remove(from);
+            b.documents.insert(to, d);
+            if let Some(src) = source {
+                b.style_source = b.documents.iter().position(|x| *x == src).unwrap_or(0);
+            }
+            save(&b)?;
+            s.book = Some(b);
+            ok()
+        }),
         cmd!(noundo "book.styleSource", "Style Source", [], None, "{index}", has_book, |s, p| {
             let i = p.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
             let mut b = s.book.as_ref().ok_or_else(no_book)?.clone();
@@ -354,8 +415,13 @@ pub fn specs() -> Vec<CommandSpec> {
             let mut first = 1usize;
             let mut docs = Vec::new();
             for p in &b.documents {
-                let pages = chapter(b, p).and_then(|p| load(&p)).map(|d| d.page_count()).unwrap_or(0);
-                docs.push(json!({"path": p, "pages": pages, "firstPage": first}));
+                let d = chapter(b, p).and_then(|p| load(&p));
+                let missing = d.is_err();
+                let (pages, names) = d.map(|d| {
+                    let n = d.page_count();
+                    (n, if n == 0 { (String::new(), String::new()) } else { (d.page_name(0), d.page_name(n - 1)) })
+                }).unwrap_or((0, (String::new(), String::new())));
+                docs.push(json!({"path": p, "pages": pages, "firstPage": first, "firstName": names.0, "lastName": names.1, "missing": missing}));
                 first = first.saturating_add(pages);
             }
             Ok(json!({"path": b.path, "styleSource": b.style_source, "documents": docs}))
@@ -369,8 +435,19 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "book.exportPdf", "Export Book to PDF…", [], None, "{path?} — every document in order as one PDF → {path, bytes, pages} (no path: {base64, …})", has_book, |s, p| {
             let b = s.book.clone().ok_or_else(no_book)?;
             let mut parts = Vec::new();
+            // Continuous numbering in memory (as Update Numbering would set it), so external
+            // chapters and chapters not yet renumbered come out numbered through the book.
+            let mut next = 1u32;
             for path in &chapters(&b)? {
                 let mut d = load(path)?;
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    if d.settings.book_restart {
+                        next = d.sections.iter().find(|x| x.start == 0).and_then(|x| x.start_number).unwrap_or(1).max(1);
+                    }
+                    start_at(&mut d, next);
+                    next = next.saturating_add(u32::try_from(d.page_count()).unwrap_or(0));
+                }
                 // The chapter's own fonts, for this export (skipped font files are logged).
                 let _fonts = super::file::load_document_fonts(&mut d, path).0;
                 let cache = tataletak_compose::Cache::new();

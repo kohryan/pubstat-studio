@@ -174,6 +174,17 @@ fn install_document(s: &mut Session, read: ReadDocument) -> Result<Value> {
     Ok(r)
 }
 
+/// Restore a native document carried by another file, resolving its links and fonts beside it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_native_bytes(s: &mut Session, bytes: &[u8], path: &str) -> Result<Value> {
+    let (mut doc, warnings) = load_bytes(bytes)?;
+    let file = std::path::Path::new(path);
+    crate::cmd::interchange::resolve_packaged_links(&mut doc, Some(file));
+    crate::cmd::datamerge::resolve_sources_on_open(&mut doc, Some(file));
+    let links = crate::cmd::native_links::resolve(&mut doc, Some(file), false);
+    install_document(s, ReadDocument { path: path.to_owned(), content: ReadContent::Native { doc: Box::new(doc), warnings, links } })
+}
+
 /// Load the fonts in the `Document Fonts` folder beside the document file at `path` for `d` alone
 /// (`d.font_scope`) → (the scope, for the document's state to hold; faces; a warning for each
 /// font file skipped). Nothing on the web (no folders).

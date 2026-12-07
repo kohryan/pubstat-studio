@@ -40,6 +40,24 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             remove_from_thread
         ),
+        cmd!(
+            "story.autoflow",
+            "Autoflow Story",
+            [],
+            None,
+            "{story} — threads a frame per column on the pages after the story's last frame, adding pages at the end of the document, until the story fits. → {story, overset, pagesAdded}",
+            has_doc,
+            |s, p| {
+                let sid = StoryId(p.get("story").and_then(Value::as_u64).ok_or_else(|| bad("story.autoflow", "missing story"))?);
+                s.edit(|d, _| {
+                    if d.story(sid).is_none() {
+                        return Err(bad("story.autoflow", format!("no story {}", sid.0)));
+                    }
+                    let pages = super::place_text_autoflow(d, sid, AUTOFLOW_MAX_PAGES, "story.autoflow", false)?;
+                    Ok(json!({"story": sid.0, "overset": overset(d, sid), "pagesAdded": pages}))
+                })
+            }
+        ),
     ]
 }
 

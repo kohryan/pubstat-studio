@@ -20,6 +20,50 @@ fn first_item(s: &Session) -> std::sync::Arc<tataletak_doc::Item> {
 }
 
 #[test]
+fn audit_form_focus_does_not_type_into_document() {
+    let ctx = egui::Context::default();
+    let mut s = session();
+    ok(&mut s, "frame.create", json!({ "spread": 0, "rect": [40, 40, 460, 600], "content": "text" }));
+    let frame = first_item(&s).id.0;
+    s.set_tool("type");
+    ok(&mut s, "text.placeCaret", json!({ "frame": frame, "point": [45, 45] }));
+    ok(&mut s, "text.insert", json!({ "text": "Naskah publikasi", "raw": true }));
+    assert!(s.wants_text());
+    let story = s.active().unwrap().selection.text.unwrap().story;
+    let mut app = crate::app::Studio {
+        session: s,
+        canvas: crate::canvas::Canvas::default(),
+        home: crate::home::Home::new(),
+        panel: crate::panels::Panel::Text,
+        fonts: vec![],
+        status: None,
+        identity: Default::default(),
+        tabs: Default::default(),
+        book: Default::default(),
+    };
+    let id = egui::Id::unique("audit-form");
+    let mut draft = String::new();
+    for events in [vec![], vec![egui::Event::Text("12,5".into())]] {
+        let mut output = ctx.run_ui(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0))),
+            events,
+            ..Default::default()
+        }, |ui| {
+            if draft.is_empty() {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            ui.add(egui::TextEdit::singleline(&mut draft).id(id));
+            crate::canvas::show(&mut app, ui);
+        });
+        output.textures_delta.clear();
+        assert_eq!(ctx.memory(|m| m.focused()), Some(id));
+        assert_eq!(app.session.active().unwrap().doc.stories[&story].text, "Naskah publikasi");
+    }
+    assert_eq!(draft, "12,5");
+    assert!(app.session.active().unwrap().selection.text.is_some());
+}
+
+#[test]
 fn audit_frame_resize_rotate_delete() {
     let mut s = session();
     let r = ok(&mut s, "frame.create", json!({ "spread": 0, "rect": [50, 50, 250, 150], "content": "text" }));
@@ -196,4 +240,69 @@ fn audit_type_tool_selects_cell_text() {
     assert!(ts.cell.is_some(), "pilihan ada di sel");
     assert!(!ts.range().is_empty(), "teks sel terblok");
     assert_eq!(items_before, items_after, "tidak membuat bingkai baru");
+}
+
+/// Word → tata letak: dokumen IKK (bila berkasnya ada) terbuka dengan gambar, bab di halaman
+/// baru, dan gaya judul BPS.
+#[test]
+fn audit_open_word_document() {
+    let path = std::path::Path::new("/Users/kohryan/Downloads/draft_publikasi_ikk_27.11.26.docx");
+    if !path.exists() {
+        return;
+    }
+    crate::fonts::register();
+    let mut s = Session::new();
+    let o = crate::word::open(&mut s, path).expect("buka Word");
+    let d = &s.active().unwrap().doc;
+    eprintln!("Word: {} halaman, {} gambar", d.page_count(), o.images);
+    assert!(o.images >= 40, "gambar Word ikut: {}", o.images);
+    assert!(d.page_count() >= 60, "teks mengalir ke banyak halaman: {}", d.page_count());
+    assert!(d.styles.paragraph.iter().any(|p| p.name == crate::bps::STYLE_CHAPTER), "Heading 1 menjadi Judul Bab");
+    assert!(!d.stories.values().any(|st| st.text.contains('\u{27E6}')), "tidak ada penanda gambar yang tertinggal");
+}
+
+/// PDF → teks yang bisa diedit: satu bingkai per paragraf dengan posisi baris asli.
+#[test]
+fn audit_open_pdf_editable() {
+    let path = std::path::Path::new("/Users/kohryan/Downloads/publikasi_ikk_27.11.26.pdf");
+    if !path.exists() {
+        return;
+    }
+    crate::fonts::register();
+    let mut s = Session::new();
+    let o = crate::pdf::open(&mut s, path).expect("buka PDF");
+    eprintln!("PDF: {} halaman, {} paragraf; {:?}", o.pages, o.paragraphs, o.warnings);
+    assert!(o.pages > 70 && o.paragraphs > 0);
+    let d = &s.active().unwrap().doc;
+    let lines: usize = d.stories.values().filter_map(|st| st.positioned_text.as_ref()).map(|p| p.lines.len()).sum();
+    assert!(lines > 1500, "baris teks yang diimpor: {lines}");
+    let text: String = d.stories.values().map(|st| st.text.as_str()).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("KATA PENGANTAR"), "judul terbaca sebagai teks");
+    assert!(text.contains("Indeks Kemahalan Konstruksi"), "isi terbaca sebagai teks");
+    assert!(
+        d.stories.values().any(|st| st.text.contains("Segala puji dan syukur kami panjatkan ke hadirat Allah SWT atas limpahan rahmat")),
+        "baris-baris satu paragraf menjadi satu teks"
+    );
+}
+
+/// Ekspor Word: dokumen IKK hasil impor Word disimpan lagi sebagai .docx tanpa kehilangan teks.
+#[test]
+fn audit_export_docx_roundtrip() {
+    let path = std::path::Path::new("/Users/kohryan/Downloads/draft_publikasi_ikk_27.11.26.docx");
+    if !path.exists() {
+        return;
+    }
+    crate::fonts::register();
+    let mut s = Session::new();
+    crate::word::open(&mut s, path).expect("buka Word");
+    let out = std::env::temp_dir().join(format!("pubstat-ekspor-{}.docx", std::process::id()));
+    let x = crate::docx_export::export(&s, &out).expect("ekspor Word");
+    assert!(x.paragraphs > 100 && x.tables >= 20 && x.images >= 40, "{} paragraf, {} tabel, {} gambar", x.paragraphs, x.tables, x.images);
+    // Terbaca lagi oleh pengimpor Word.
+    let bytes = std::fs::read(&out).unwrap();
+    let (imp, images, page) = tataletak_textimport::import_word(&bytes, true).expect("baca ulang");
+    let _ = std::fs::remove_file(&out);
+    assert!(imp.story.text.contains("KATA PENGANTAR") && imp.story.text.contains("Indeks Kemahalan Konstruksi"));
+    assert!(images.len() >= 40);
+    assert!(page.is_some_and(|p| (p.width - 515.95).abs() < 2.0), "ukuran kertas 18,2 cm ikut");
 }

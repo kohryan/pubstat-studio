@@ -160,6 +160,9 @@ pub struct Story {
     /// Bumped on every edit (composition cache key).
     #[serde(default)]
     pub rev: u64,
+    /// Source glyph positions for a fixed-layout import. Edits use normal composition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positioned_text: Option<Arc<PositionedText>>,
     /// Tables anchored in the story, by id (see [`crate::table`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tables: BTreeMap<u64, Arc<Table>>,
@@ -190,6 +193,34 @@ pub struct Story {
     /// File › Place with Create Links: the text file the story was placed from (Links panel).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_link: Option<TextFileLink>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionedText {
+    pub revision: u64,
+    pub width: f64,
+    pub height: f64,
+    pub lines: Vec<PositionedLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionedLine {
+    pub baseline: f64,
+    pub range: std::ops::Range<usize>,
+    pub glyphs: Vec<PositionedGlyph>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionedGlyph {
+    pub byte: usize,
+    pub len: usize,
+    pub x: f64,
+    pub y: f64,
+    pub advance: f64,
+    pub horizontal_scale: f64,
 }
 
 /// Story ▸ Optical Margin Alignment: punctuation and the edges of some letters hang outside the
@@ -274,6 +305,7 @@ impl Story {
             vertical: false,
             optical_margin: OpticalMargin::default(),
             rev: 0,
+            positioned_text: None,
             tables: BTreeMap::new(),
             notes: Vec::new(),
             endnotes: Vec::new(),

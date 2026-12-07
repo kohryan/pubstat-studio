@@ -146,7 +146,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
             ui.end_row();
         });
         ui.add_space(8.0);
-        let primary = egui::Button::new(RichText::new("Terapkan desain").strong().color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(7);
+        let primary = egui::Button::new(RichText::new("Terapkan desain").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(2);
         if ui.add_enabled(has_doc, primary).on_hover_text("Mengganti desain sebelumnya pada halaman induk yang dipilih").clicked() {
             design::apply(app, &d);
         }
@@ -208,7 +208,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
     kit::card(ui, "Edit desain yang sudah diterapkan", Some(Icon::Direct), |ui| {
         let editing = app.session.active().is_some_and(|st| st.editing_parents);
         if editing {
-            let btn = egui::Button::new(RichText::new("Selesai — kembali ke halaman").strong().color(Color32::WHITE)).fill(theme::OK).min_size(vec2(ui.available_width(), 30.0)).corner_radius(7);
+            let btn = egui::Button::new(RichText::new("Selesai — kembali ke halaman").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::OK).min_size(vec2(ui.available_width(), 30.0)).corner_radius(2);
             if ui.add(btn).clicked() {
                 design::edit_parent(app, None);
             }

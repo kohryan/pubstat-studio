@@ -133,6 +133,9 @@ pub fn font_family_in(v: &str) -> Option<String> {
     let v = v.trim_matches(['\n', '\r']);
     let family = v.split('\t').next().unwrap_or(v);
     let family = family.trim_start().strip_prefix("$ID/").unwrap_or(family);
+    // InDesign adds a technology label when several installed faces share a family name.
+    // That label is not part of the OpenType family stored in the document's font files.
+    let family = [" (TT)", " (OTF)", " (T1)"].iter().find_map(|suffix| family.strip_suffix(suffix)).unwrap_or(family);
     (!family.trim().is_empty()).then(|| family.to_string())
 }
 

@@ -38,7 +38,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
             ui.checkbox(&mut opts.tables, "Isi tabel (–, ~0, rata kanan)");
             ui.checkbox(&mut opts.standard, "Standar BPS (katalog, catatan, sumber)");
             ui.add_space(8.0);
-            let btn = egui::Button::new(RichText::new("Periksa dokumen").strong().color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(7);
+            let btn = egui::Button::new(RichText::new("Periksa dokumen").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(2);
             if ui.add_enabled(app.session.active().is_some(), btn).clicked() {
                 *result = Some(proof::check(&mut app.session, *opts));
                 *filter = None;
@@ -70,7 +70,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
                 }
             });
             ui.add_space(6.0);
-            let all = egui::Button::new(RichText::new(format!("Perbaiki semua yang bisa otomatis ({fixable})")).color(Color32::WHITE)).fill(theme::OK).min_size(vec2(ui.available_width(), 28.0)).corner_radius(7);
+            let all = egui::Button::new(RichText::new(format!("Perbaiki semua yang bisa otomatis ({fixable})")).color(Color32::WHITE)).fill(theme::OK).min_size(vec2(ui.available_width(), 28.0)).corner_radius(2);
             if ui.add_enabled(fixable > 0, all).clicked() {
                 let n = proof::apply_all(&mut app.session, &issues);
                 *result = Some(proof::check(&mut app.session, *opts));
@@ -78,8 +78,15 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
             }
             ui.add_space(6.0);
             let mut fixed_one = None;
+            let mut reveal = None;
             for (k, i) in issues.iter().enumerate().filter(|(_, i)| filter.is_none_or(|f| i.category == f)).take(300) {
-                egui::Frame::new().fill(theme::BG_FIELD).corner_radius(6).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                // Seluruh kartu bisa diklik (menuju halamannya); tombol Perbaiki di dalamnya tetap
+                // menerima kliknya sendiri karena kartu didaftarkan lebih dulu.
+                let card = ui.scope_builder(egui::UiBuilder::new().id_salt(("proof-card", k)).sense(egui::Sense::click()), |ui| {
+                // Label tidak bisa diblok, agar klik di teksnya pun membuka halaman temuan.
+                ui.style_mut().interaction.selectable_labels = false;
+                let hovered = ui.response().hovered();
+                egui::Frame::new().fill(if hovered { theme::BG_HOVER } else { theme::BG_FIELD }).corner_radius(6).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(i.category.label()).size(10.5).color(theme::TEXT_DIM));
@@ -99,7 +106,19 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
                         fixed_one = Some(k);
                     }
                 });
+                });
+                let card = card.response.on_hover_text(format!("Klik untuk menuju hlm. {}", i.page)).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if card.clicked() && fixed_one != Some(k) {
+                    reveal = Some(k);
+                }
                 ui.add_space(4.0);
+            }
+            if let Some(k) = reveal {
+                if proof::reveal(app, &issues[k]) {
+                    app.status = Some((true, format!("hlm. {}: {}", issues[k].page, issues[k].message)));
+                } else {
+                    app.status = Some((false, "Letak temuan ini tidak ditemukan di halaman (teks berlebih atau di halaman induk).".into()));
+                }
             }
             if let Some(k) = fixed_one {
                 match proof::apply(&mut app.session, &issues[k]) {

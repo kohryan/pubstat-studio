@@ -1,0 +1,133 @@
+{
+  "name": "Provinsi Jawa Timur Dalam Angka",
+  "description": "Publikasi tahunan BPS Provinsi Jawa Timur, dwibahasa, 14 bab, B5.",
+  "publisher": "BPS Provinsi Jawa Timur",
+  "year": 2026,
+  "volume": 49,
+  "chapters": [
+    {
+      "file": "01 Cover Depan.pubstat",
+      "title": "Cover Depan"
+    },
+    {
+      "file": "02 Halaman Depan.pubstat",
+      "title": "Halaman Depan (katalog, tim, Kata Pengantar, Daftar Isi)"
+    },
+    {
+      "file": "03 Daftar Tabel.pubstat",
+      "title": "Daftar Tabel"
+    },
+    {
+      "file": "04 Daftar Gambar.pubstat",
+      "title": "Daftar Gambar"
+    },
+    {
+      "file": "05 Penjelasan Umum.pubstat",
+      "title": "Penjelasan Umum"
+    },
+    {
+      "file": "06 Statistik Kunci.pubstat",
+      "title": "Statistik Kunci"
+    },
+    {
+      "file": "Bab01.pubstat",
+      "title": "Bab 1 · Geografi dan Iklim"
+    },
+    {
+      "file": "Bab02.pubstat",
+      "title": "Bab 2 · Pemerintahan"
+    },
+    {
+      "file": "Bab03.pubstat",
+      "title": "Bab 3 · Penduduk dan Ketenagakerjaan"
+    },
+    {
+      "file": "Bab04_1.pubstat",
+      "title": "Bab 4 · Sosial dan Kesejahteraan Rakyat (bagian 1)"
+    },
+    {
+      "file": "Bab04_2.pubstat",
+      "title": "Bab 4 · Sosial dan Kesejahteraan Rakyat (bagian 2)"
+    },
+    {
+      "file": "Bab05_1.pubstat",
+      "title": "Bab 5 · Pertanian, Kehutanan, Peternakan, dan Perikanan (bagian 1)"
+    },
+    {
+      "file": "Bab05_2.pubstat",
+      "title": "Bab 5 · Pertanian, Kehutanan, Peternakan, dan Perikanan (bagian 2)"
+    },
+    {
+      "file": "Bab06.pubstat",
+      "title": "Bab 6 · Pertambangan dan Energi"
+    },
+    {
+      "file": "Bab07.pubstat",
+      "title": "Bab 7 · Industri Manufaktur"
+    },
+    {
+      "file": "Bab08.pubstat",
+      "title": "Bab 8 · Pariwisata"
+    },
+    {
+      "file": "Bab09.pubstat",
+      "title": "Bab 9 · Transportasi dan Komunikasi"
+    },
+    {
+      "file": "Bab10.pubstat",
+      "title": "Bab 10 · Harga-Harga, Nilai Tukar Petani, dan Perbankan"
+    },
+    {
+      "file": "Bab11.pubstat",
+      "title": "Bab 11 · Pengeluaran Penduduk"
+    },
+    {
+      "file": "Bab12.pubstat",
+      "title": "Bab 12 · Perdagangan Luar Negeri"
+    },
+    {
+      "file": "Bab13.pubstat",
+      "title": "Bab 13 · Sistem Neraca Regional"
+    },
+    {
+      "file": "Bab14.pubstat",
+      "title": "Bab 14 · Perbandingan Antarprovinsi"
+    },
+    {
+      "file": "Daftar Pustaka.pubstat",
+      "title": "Daftar Pustaka"
+    },
+    {
+      "file": "Cover Belakang.pubstat",
+      "title": "Cover Belakang"
+    }
+  ],
+  "replace": [
+    {
+      "find": "(Dalam Angka|in Figures?) {tahun}\\b",
+      "change": "$1 {tahun_baru}"
+    },
+    {
+      "find": "Volume {volume}, {tahun}",
+      "change": "Volume {volume_baru}, {tahun_baru}"
+    },
+    {
+      "find": "(Surabaya, (Februari|February)) {tahun}",
+      "change": "$1 {tahun_baru}"
+    },
+    {
+      "find": "(yaitu pada Februari|released earlier, in February) {tahun}",
+      "change": "$1 {tahun_baru}"
+    },
+    {
+      "find": "^{tahun}$",
+      "change": "{tahun_baru}",
+      "files": [
+        "02 Halaman Depan.pubstat"
+      ]
+    }
+  ],
+  "notes": [
+    "Penomoran halaman mengikuti susunan template: cover A–B, halaman depan romawi (i, ii, …), lalu angka mulai Statistik Kunci. Klik Perbarui nomor halaman di jendela Buku setelah jumlah halaman bab berubah."
+  ]
+}

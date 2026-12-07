@@ -563,6 +563,41 @@ mod insert_count_tests {
 
     use crate::Session;
 
+    #[test]
+    fn inserted_spread_stays_together_at_the_selected_spread_boundary() {
+        for (facing, rtl, at) in [(true, false, 3), (true, true, 3), (false, false, 2)] {
+            let mut s = Session::new();
+            let binding = if rtl { "rightToLeft" } else { "leftToRight" };
+            s.execute("file.new", &json!({"pages": 8, "facingPages": facing, "binding": binding})).unwrap();
+            let parent = s.execute("layout.parents.new", &json!({"prefix": "B"})).unwrap()["id"].as_u64().unwrap();
+            s.execute("layout.pages.applyParent", &json!({"pages": [at - 1], "parent": parent})).unwrap();
+            let page_ids = |s: &Session| s.doc().unwrap().doc.pages().map(|(_, _, p)| p.id).collect::<Vec<_>>();
+            let original = page_ids(&s);
+            let inserted = s.execute("layout.pages.insert", &json!({"after": 1, "count": 2, "asSpread": true})).unwrap();
+            let with_spread = page_ids(&s);
+            assert_eq!(&with_spread[..at], &original[..at]);
+            assert_eq!(&with_spread[at + 2..], &original[at..]);
+            assert_eq!(inserted["firstPageId"], with_spread[at].0);
+            let doc = &s.doc().unwrap().doc;
+            let (spread, _) = doc.page_loc(at).unwrap();
+            assert_eq!(doc.spreads[spread].pages.len(), 2);
+            assert!(doc.spreads[spread].pages.iter().all(|p| p.parent.is_some_and(|id| id.0 == parent)));
+            let pages = &doc.spreads[spread].pages;
+            assert_eq!(pages[0].x > pages[1].x, rtl);
+
+            s.execute("layout.pages.insert", &json!({"after": 0})).unwrap();
+            let after_another_insert = page_ids(&s);
+            assert_eq!(&after_another_insert[2..], &with_spread[1..]);
+            let doc = &s.doc().unwrap().doc;
+            let (spread, _) = doc.page_loc(at + 1).unwrap();
+            assert_eq!(doc.spreads[spread].pages.len(), 2);
+            s.execute("edit.undo", &json!({})).unwrap();
+            assert_eq!(page_ids(&s), with_spread);
+            s.execute("edit.undo", &json!({})).unwrap();
+            assert_eq!(page_ids(&s), original);
+        }
+    }
+
     /// A count that is given but is not a number of pages used to insert one page anyway:
     /// `{"count": 0}` added a page, `-1` and `1.5` added one each, and `10000` was quietly capped
     /// to 9999. A position past the last page appends, which is deliberate.

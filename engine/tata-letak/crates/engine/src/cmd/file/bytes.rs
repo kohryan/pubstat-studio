@@ -81,6 +81,10 @@ pub(super) fn to_bytes_with_preview(d: &Document, cache: &crate::Cache) -> Resul
 /// recovery copy, so the loss would be silent and for good. Also → the warnings an IDML export
 /// gives (images written as links past the embedded-image limit).
 pub fn bytes_for_path(d: &Document, path: &str, cache: &crate::Cache, allow_loss: bool) -> Result<(Vec<u8>, Vec<String>)> {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if matches!(ext.as_str(), "docx" | "pdf" | "indd" | "indb") {
+        return Err(EngineError::Other(format!("{path}: use the format-specific exporter or save as .pubstat; native bytes must not replace this format")));
+    }
     match crate::SaveFormat::of_path(path) {
         crate::SaveFormat::Idml => {
             let lost = tataletak_idml::unwritten(d);

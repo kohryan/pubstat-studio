@@ -95,6 +95,7 @@ impl<'r> Importer<'r> {
             vertical: source.vertical(),
             optical_margin,
             rev: 0,
+            positioned_text: None,
             tables,
             notes,
             endnotes: Vec::new(),

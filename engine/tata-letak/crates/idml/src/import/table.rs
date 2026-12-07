@@ -192,6 +192,25 @@ impl<'r> Importer<'r> {
                 regions.push(CellRange { r0: r, c0: c, r1: (r + rs - 1).min(nr - 1), c1: (c + cs - 1).min(nc - 1) });
             }
         }
+        // IDML gives both sides of a shared edge the same priority even when only one side
+        // supplies its appearance. Do not let the other cell's built-in black rule replace it.
+        for r in 0..nr {
+            for c in 0..nc {
+                for (other, side, opposite) in [(r.checked_sub(1).map(|r| (r, c)), 0, 2), (c.checked_sub(1).map(|c| (r, c)), 1, 3)] {
+                    let Some((rr, cc)) = other else { continue };
+                    let (Some(a), Some(b)) = (t.cell(r, c), t.cell(rr, cc)) else { continue };
+                    if a.stroke_priorities[side] <= 0 || a.stroke_priorities[side] != b.stroke_priorities[opposite] { continue; }
+                    let change = if !a.stroke_defined[side] && b.stroke_defined[opposite] {
+                        Some((r, c, side, b.strokes[opposite].clone()))
+                    } else if a.stroke_defined[side] && !b.stroke_defined[opposite] {
+                        Some((rr, cc, opposite, a.strokes[side].clone()))
+                    } else { None };
+                    if let Some((rr, cc, side, stroke)) = change {
+                        if let Some(cell) = t.cell_mut(rr, cc) { cell.strokes[side] = stroke; }
+                    }
+                }
+            }
+        }
         for rg in regions {
             let _ = t.merge(rg);
         }

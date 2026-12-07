@@ -971,6 +971,7 @@ impl SelectionTool {
         // The content grabber: select the frame's content; a drag moves it.
         if !self.direct
             && !ev.mods.shift
+            && !ev.mods.cmd
             && let Some(id) = grabber_at(cx, p)
         {
             self.drag = Drag::Pending { start: p, hit: true, content: true };
@@ -988,7 +989,8 @@ impl SelectionTool {
             self.drag = Drag::Pending { start: p, hit: true, content: false };
             return vec![Action::Exec("layout.overrideParentItems".into(), json!({"page": page, "ids": [id.0]}))];
         }
-        match cx.hit(p) {
+        let hit = if ev.mods.cmd && !ev.mods.shift && !self.direct { cx.hit_below(p) } else { cx.hit(p) };
+        match hit {
             Some((sr, id)) => {
                 let id = if self.direct { id } else { cx.doc.top_level_of(id).unwrap_or(id) };
                 let mut out = vec![];
@@ -1010,7 +1012,7 @@ impl SelectionTool {
                     // key object, on release so that a drag still moves them all.
                     self.key_release = Some(id.0);
                 }
-                let content = self.direct || on_selected_content(cx, p);
+                let content = self.direct || (!ev.mods.cmd && on_selected_content(cx, p));
                 self.drag = Drag::Pending { start: p, hit: true, content };
                 let _ = sr;
                 out

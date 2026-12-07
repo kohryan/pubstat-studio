@@ -24,37 +24,37 @@ pub const TOOLS: &[(&str, Icon, &str, &str)] = &[
 ];
 
 pub fn show(app: &mut Studio, ui: &mut Ui) {
-    egui::Frame::new().fill(theme::BG_PANEL).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(4, 6)).stroke(egui::Stroke::new(1.0, theme::LINE)).show(ui, |ui| {
+    egui::Frame::new().fill(theme::BG_PANEL).corner_radius(egui::CornerRadius::ZERO).inner_margin(egui::Margin::symmetric(2, 4)).show(ui, |ui| {
     ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = 1.0;
         let current = app.session.tool_id();
         for (i, (id, icon, name, key)) in TOOLS.iter().enumerate() {
             if matches!(i, 3 | 6 | 10) {
-                ui.add_space(4.0);
-                let r = ui.allocate_space(egui::vec2(28.0, 1.0)).1;
+                ui.add_space(3.0);
+                let r = ui.allocate_space(egui::vec2(20.0, 1.0)).1;
                 ui.painter().rect_filled(r, 0.0, theme::LINE);
-                ui.add_space(4.0);
+                ui.add_space(3.0);
             }
             let on = current == *id && !app.canvas.textbox;
-            if icons::button(ui, *icon, 36.0, on, &format!("{name} ({key})")).clicked() {
+            if icons::button(ui, *icon, 28.0, on, &format!("{name} ({key})")).clicked() {
                 app.canvas.textbox = false;
                 app.session.set_tool(id);
             }
-            if *id == "type" && icons::button(ui, Icon::TextBox, 36.0, app.canvas.textbox, "Kotak teks: seret di mana saja untuk membuat textbox baru (⇧T)").clicked() {
+            if *id == "type" && icons::button(ui, Icon::TextBox, 28.0, app.canvas.textbox, "Kotak teks: seret di mana saja untuk membuat textbox baru (⇧T)").clicked() {
                 app.canvas.textbox = true;
                 app.session.set_tool("selection");
             }
         }
-        ui.add_space(8.0);
-        let r = ui.allocate_space(egui::vec2(28.0, 1.0)).1;
+        ui.add_space(3.0);
+        let r = ui.allocate_space(egui::vec2(20.0, 1.0)).1;
         ui.painter().rect_filled(r, 0.0, theme::LINE);
-        ui.add_space(8.0);
-        if icons::button(ui, Icon::Table, 36.0, false, "Sisipkan tabel BPS (atur di panel Tabel)").clicked() {
+        ui.add_space(3.0);
+        if icons::button(ui, Icon::Table, 28.0, false, "Sisipkan tabel BPS (atur di panel Tabel)").clicked() {
             let spec = crate::panels::current_table_spec();
             crate::bpstable::insert(app, &spec);
             app.panel = crate::panels::Panel::Table;
         }
-        if icons::button(ui, Icon::Image, 36.0, false, "Sisipkan gambar konten: nomor, judul & sumber otomatis (⌘D)").clicked() {
+        if icons::button(ui, Icon::Image, 28.0, false, "Sisipkan gambar konten: nomor, judul & sumber otomatis (⌘D)").clicked() {
             app.panel = crate::panels::Panel::Image;
             app.place_image();
         }

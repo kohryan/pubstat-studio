@@ -22,6 +22,8 @@ use tataletak_engine::Session;
 use crate::bps::STYLE_CHAPTER;
 use crate::captions::{FIG_NUMBER, FIG_TITLE, NOTE, SOURCE, TABLE_NUMBER, TABLE_TITLE};
 
+const SPACE_BEFORE_PUNCTUATION: &str = "Hapus spasi sebelum tanda baca";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
     Judul,
@@ -323,8 +325,7 @@ fn check_para(cx: &mut Ctx, text: &str, base: usize, style: &str, place: &dyn Fn
             let mut idx = if cx.in_cell { text.len() } else { 0 };
             while let Some(k) = text[idx..].find(punct) {
                 let st = idx + k;
-                // "Katalog :" juga termasuk.
-                cx.push(Category::TandaBaca, "Hapus spasi sebelum tanda baca", p(st..st + punct.len()), punct, Some(Fix::Replace(punct.trim().into())));
+                cx.push(Category::TandaBaca, SPACE_BEFORE_PUNCTUATION, p(st..st + punct.len()), punct, Some(Fix::Replace(punct.trim().into())));
                 idx = st + punct.len();
             }
         }
@@ -606,6 +607,40 @@ fn check_cell(cx: &mut Ctx, text: &str, place: Place, header: bool, align_right:
 
 // ---------------------------------------------------------------------------------------------
 
+/// Halaman fisik (indeks) tempat posisi `pos` cerita `sid` tersusun.
+pub fn page_index(s: &Session, sid: StoryId, pos: usize) -> Option<usize> {
+    let st = s.active()?;
+    let d = &st.doc;
+    let cs = s.cache.get(d, sid, None);
+    let (fi, ..) = tataletak_compose::caret(&cs, pos)?;
+    let ft = cs.frames.get(fi)?;
+    let loc = d.find(ft.frame)?;
+    let tataletak_doc::SpreadRef::Doc(si) = loc.spread else { return None };
+    let item = d.item(ft.frame)?;
+    Some(d.first_page_of_spread(si) + d.spreads[si].page_at_x(item.bounds().center().x).unwrap_or(0))
+}
+
+/// Tampilkan temuan: lompat ke halamannya dan sorot teksnya (teks biasa) di kanvas.
+pub fn reveal(app: &mut crate::app::Studio, i: &Issue) -> bool {
+    let (story, pos) = match &i.place {
+        Place::Text { story, range } => (*story, range.start),
+        Place::Cell { story, .. } => {
+            let pos = app.session.active().and_then(|st| st.doc.stories.get(story)).map_or(0, |st| st.text.find('\u{E000}').unwrap_or(0));
+            (*story, pos)
+        }
+    };
+    let Some(abs) = page_index(&app.session, story, pos) else { return false };
+    let Some(doc) = app.session.active().map(|st| st.doc.clone()) else { return false };
+    let layout = app.session.layout();
+    let Some(r) = layout.page_rect(&doc, abs) else { return false };
+    app.canvas.show_rect(r);
+    if let Place::Text { story, range } = &i.place {
+        // Sorot teks yang dipersoalkan (seperti Find/Change di InDesign).
+        let _ = app.session.execute("text.select", &serde_json::json!({ "story": story.0, "anchor": range.start, "focus": range.end }));
+    }
+    true
+}
+
 /// Nama halaman tempat posisi `pos` cerita `sid` tersusun.
 fn page_of(s: &Session, sid: StoryId, pos: usize) -> String {
     let Some(st) = s.active() else { return String::new() };
@@ -619,6 +654,74 @@ fn page_of(s: &Session, sid: StoryId, pos: usize) -> String {
     let abs = d.first_page_of_spread(si) + d.spreads[si].page_at_x(item.bounds().center().x).unwrap_or(0);
     let name = d.page_name(abs);
     if name.is_empty() { format!("hlm. fisik {}", abs + 1) } else { name }
+}
+
+fn pages_with_aligned_spacing(s: &Session) -> Vec<bool> {
+    use crate::lists::{HEAD_APPENDIX, HEAD_FIGURES, HEAD_TABLES, HEAD_TOC};
+    const HEADINGS: [&str; 4] = [HEAD_TOC, HEAD_TABLES, HEAD_FIGURES, HEAD_APPENDIX];
+    const ENTRY_PREFIXES: [&str; 3] = ["tabel", "gambar", "lampiran"];
+
+    #[derive(Clone, Default)]
+    struct PageMarks {
+        list: [bool; 4],
+        entries: [usize; 3],
+        leaders: bool,
+        catalog: bool,
+        catalog_label: bool,
+        publication_label: bool,
+    }
+
+    let Some(st) = s.active() else { return Vec::new() };
+    let doc = &st.doc;
+    let mut pages = vec![PageMarks::default(); doc.page_count()];
+    for (page, marks) in pages.iter_mut().enumerate() {
+        if let Some(section) = doc.section_of(page) {
+            let marker = section.marker.trim();
+            marks.catalog = marker.eq_ignore_ascii_case("Katalog") || marker.eq_ignore_ascii_case("Halaman Katalog");
+            if let Some(kind) = HEADINGS.iter().position(|heading| marker.eq_ignore_ascii_case(heading)) {
+                marks.list[kind] = true;
+            }
+        }
+    }
+    for story in doc.stories.values() {
+        for range in story.para_ranges() {
+            let text = story.text[range.clone()].trim();
+            let heading = HEADINGS.iter().position(|heading| text.eq_ignore_ascii_case(heading));
+            let label = text.split_once(':').map_or(text, |(label, _)| label).trim();
+            let catalog = text.eq_ignore_ascii_case("Halaman Katalog");
+            let catalog_label = ["Katalog", "Katalog BPS"].iter().any(|name| label.eq_ignore_ascii_case(name));
+            let publication_label = ["Nomor Publikasi", "No. Publikasi", "Ukuran Buku", "Jumlah Halaman"].iter().any(|name| label.eq_ignore_ascii_case(name));
+            let leaders = text.contains("....") || text.contains("……");
+            let mut tokens = text.split_whitespace();
+            let entry = tokens.next().zip(tokens.next())
+                .filter(|(_, number)| number.starts_with(|ch: char| ch.is_ascii_digit()))
+                .and_then(|(prefix, _)| ENTRY_PREFIXES.iter().position(|word| prefix.eq_ignore_ascii_case(word)));
+            if !(catalog || catalog_label || publication_label || leaders || heading.is_some() || entry.is_some()) {
+                continue;
+            }
+            let Some(marks) = page_index(s, story.id, range.start).and_then(|page| pages.get_mut(page)) else { continue };
+            if let Some(heading) = heading {
+                marks.list[heading] = true;
+            }
+            if let Some(entry) = entry {
+                marks.entries[entry] += 1;
+            }
+            marks.catalog |= catalog;
+            marks.catalog_label |= catalog_label;
+            marks.publication_label |= publication_label;
+            marks.leaders |= leaders;
+        }
+    }
+    let mut lists = [false; 4];
+    pages.into_iter().map(|marks| {
+        let has_heading = marks.list.iter().any(|listed| *listed);
+        if has_heading {
+            lists = marks.list;
+        } else if !marks.leaders && !marks.entries.iter().zip(&lists[1..]).any(|(count, listed)| *listed && *count >= 2) {
+            lists = [false; 4];
+        }
+        lists.iter().any(|listed| *listed) || marks.catalog || (marks.catalog_label && marks.publication_label)
+    }).collect()
 }
 
 /// Jalankan semua pemeriksaan pada dokumen aktif.
@@ -670,6 +773,14 @@ pub fn check(s: &mut Session, opts: Options) -> Vec<Issue> {
         }
     }
     drop(cx);
+    if out.iter().any(|i| i.message == SPACE_BEFORE_PUNCTUATION) {
+        let protected = pages_with_aligned_spacing(s);
+        out.retain(|i| {
+            let Place::Text { story, range } = &i.place else { return true };
+            i.message != SPACE_BEFORE_PUNCTUATION
+                || !page_index(s, *story, range.start).and_then(|p| protected.get(p)).copied().unwrap_or(false)
+        });
+    }
     // Nomor halaman untuk setiap temuan.
     for i in &mut out {
         i.page = match &i.place {
@@ -854,6 +965,59 @@ mod tests {
 #[cfg(test)]
 mod end_to_end {
     use super::*;
+
+    #[test]
+    fn spacing_fixes_skip_catalog_and_list_pages() {
+        let pages = [
+            "Katalog\t : 4103008.35\nNomor Publikasi\t : 35000.26010",
+            "DAFTAR ISI\nKata Pengantar\t ........ iii",
+            "BAB V\t ........ 45",
+            "Naskah biasa .",
+            "DAFTAR TABEL\nTabel 1.1\t ........ 5",
+            "DAFTAR GAMBAR\nGambar 1.1\t ........ 5",
+            "Gambar 1.2 Keterangan\t .\nGambar 1.3 Keterangan\t .",
+            "DAFTAR LAMPIRAN\nLampiran 1\t ........ 9",
+            "Naskah lain .",
+        ];
+        let mut s = Session::new();
+        s.execute("file.new", &json!({"width": 400, "height": 640, "pages": pages.len(), "facingPages": false})).unwrap();
+        for (spread, text) in pages.iter().enumerate() {
+            s.execute("frame.create", &json!({"spread": spread, "rect": [40, 50, 350, 440], "content": "text", "text": text})).unwrap();
+        }
+        let mut issues: Vec<_> = check(&mut s, Options::default()).into_iter().filter(|i| i.message == SPACE_BEFORE_PUNCTUATION).collect();
+        issues.sort_by(|a, b| a.page.cmp(&b.page));
+        assert_eq!(issues.iter().map(|i| i.page.as_str()).collect::<Vec<_>>(), ["4", "9"]);
+        assert_eq!(apply_all(&mut s, &issues), 2);
+        let doc = &s.active().unwrap().doc;
+        for index in [0, 1, 2, 4, 5, 6, 7] {
+            assert!(doc.stories.values().any(|story| story.text == pages[index]));
+        }
+    }
+
+    #[test]
+    fn pemuda_pdf_keeps_table_numbers_and_layout_spacing() {
+        let Some(home) = std::env::var_os("HOME") else { return };
+        let path = std::path::PathBuf::from(home).join("Downloads/27.11 Perbaikan Diseminasi Statistik Pemuda 2025.pdf");
+        if !path.is_file() {
+            return;
+        }
+        crate::fonts::register();
+        let mut s = Session::new();
+        let imported = crate::pdf::open(&mut s, &path).unwrap();
+        assert_eq!(imported.pages, 134);
+        let doc = &s.active().unwrap().doc;
+        let texts: Vec<_> = doc.stories.values().filter(|story| page_index(&s, story.id, 0) == Some(120))
+            .map(|story| story.text.replace(['–', '—', '─'], "-").replace(char::is_whitespace, ""))
+            .collect();
+        for label in ["16-18", "19-24", "25-30", "(1)", "(2)", "(3)", "(4)"] {
+            assert!(texts.iter().any(|text| text.contains(label)), "label {label} hilang dari Lampiran 3: {texts:?}");
+        }
+        let protected = pages_with_aligned_spacing(&s);
+        for page in [4, 9, 10, 11, 13, 14, 15] {
+            assert!(protected[page - 1], "spasi halaman {page} harus dilindungi");
+        }
+        assert!(!protected[18] && !protected[120]);
+    }
 
     #[test]
     fn check_and_fix_a_real_document() {

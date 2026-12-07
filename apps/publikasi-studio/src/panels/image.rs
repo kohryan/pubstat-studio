@@ -42,7 +42,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
             });
         });
         ui.add_space(8.0);
-        let btn = egui::Button::new(RichText::new("Pilih berkas & sisipkan gambar…").strong().color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(7);
+        let btn = egui::Button::new(RichText::new("Pilih berkas & sisipkan gambar…").strong().family(crate::theme::bold()).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 30.0)).corner_radius(2);
         if ui.add_enabled(has_doc, btn).on_hover_text("⌘D — di posisi kursor teks atau di halaman yang tampil").clicked() {
             app.place_image();
         }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Buat paket instal macOS: "Pubstat Studio.app" (rilis) + DMG terkompresi.
+# Buat paket instal macOS: "Pusaka Studio.app" (rilis) + DMG terkompresi.
 # Pemakaian: packaging/macos/dist.sh   (jalankan setelah: cargo build --release -p publikasi-studio)
 set -eu
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -9,10 +9,10 @@ codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
 out="$root/target/dist"
 mkdir -p "$out"
 stage="$out/stage"
-rm -rf "$stage" "$out/PubstatStudio.dmg"
+rm -rf "$stage" "$out/PusakaStudio.dmg"
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname "Pubstat Studio" -srcfolder "$stage" -fs HFS+ -format ULMO "$out/PubstatStudio.dmg"
+hdiutil create -quiet -volname "Pusaka Studio" -srcfolder "$stage" -fs HFS+ -format ULMO "$out/PusakaStudio.dmg"
 rm -rf "$stage"
-du -sh "$app" "$out/PubstatStudio.dmg"
+du -sh "$app" "$out/PusakaStudio.dmg"

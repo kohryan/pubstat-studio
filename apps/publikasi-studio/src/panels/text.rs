@@ -24,7 +24,7 @@ pub fn show(app: &mut Studio, ui: &mut Ui) {
         let fonts = font_list(app);
         kit::grid(ui, "txt-font", |ui| {
             kit::label(ui, "Jenis huruf");
-            if let Some(f) = kit::combo(ui, "pn-font", &t.font, &fonts, 160.0) {
+            if let Some(f) = kit::font_combo(ui, "pn-font", &t.font, &fonts, 160.0) {
                 apply_char(app, json!({ "fontFamily": f }));
             }
             ui.end_row();

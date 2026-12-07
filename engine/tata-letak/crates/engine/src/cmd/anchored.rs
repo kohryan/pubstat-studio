@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Insert Anchored Object…",
             ["Object", "Anchored Object"],
             None,
-            "{ids, story?, pos? (default: the text insertion point), position?: inline|aboveLine|custom, yOffset?, align?: left|center|right, spaceBefore?, spaceAfter?, xRelative? | yRelative?: anchor|textFrame|columnEdge|pageMargin|pageEdge, xOffset?, objectPoint? | refPoint?: 0..8, keepWithinColumn?, spineRelative? (custom: the settings describe a left-hand page and mirror on a right-hand page)} — moves the items into the text",
+            "{ids, story?, pos? (default: the text insertion point), cell?: {table, row, col} (pos is then a byte offset into that table cell's text), position?: inline|aboveLine|custom, yOffset?, align?: left|center|right, spaceBefore?, spaceAfter?, xRelative? | yRelative?: anchor|textFrame|columnEdge|pageMargin|pageEdge, xOffset?, objectPoint? | refPoint?: 0..8, keepWithinColumn?, spineRelative? (custom: the settings describe a left-hand page and mirror on a right-hand page)} — moves the items into the text",
             has_doc,
             insert
         ),
@@ -161,6 +161,23 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
         item.walk(&mut |i| found |= i.text_frame().is_some());
         found
     });
+    let cell = p.get("cell").and_then(|c| Some((c.get("table")?.as_u64()?, c.get("row")?.as_u64()? as usize, c.get("col")?.as_u64()? as usize)));
+    if let Some((table, row, col)) = cell {
+        return s.edit(|d, _| {
+            for id in &ids {
+                d.take_item(*id)?;
+            }
+            let st = d.story_mut(sid).ok_or(tataletak_doc::DocError::NoStory(sid))?;
+            let t = st.table_mut(table).ok_or_else(|| bad("anchored.insert", "no such table"))?;
+            let c = t.cell_mut(row, col).ok_or_else(|| bad("anchored.insert", "no such cell"))?;
+            let mut at = pos.min(c.text.len());
+            for it in items.clone() {
+                c.text.insert_object(at, AnchoredObject::new(it, position.clone()));
+                at += OBJECT_MARK.len_utf8();
+            }
+            Ok(json!({"story": sid.0, "pos": at}))
+        });
+    }
     s.edit(|d, sel| {
         for id in &ids {
             d.take_item(*id)?;

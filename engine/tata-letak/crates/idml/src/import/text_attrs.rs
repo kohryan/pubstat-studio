@@ -42,9 +42,12 @@ impl<'r> Importer<'r> {
             // ("Minion Pro " is another font than "Minion Pro"); line breaks around it aren't.
             let fam = f.split('\t').next().unwrap_or(&f).trim_matches(['\n', '\r']);
             a.font_family = self.composite_names.get(fam.trim()).cloned().or_else(|| names::font_family_in(fam));
+            a.font_style = f.split_once('\t').map(|(_, style)| style.trim().to_string()).filter(|s| !s.is_empty());
         }
         // "Nothing" leaves the style unset: it comes from the paragraph style.
-        a.font_style = values.font_style.filter(|s| !matches!(s.trim(), "Nothing" | "$ID/Nothing"));
+        if let Some(style) = values.font_style {
+            a.font_style = (!matches!(style.trim(), "Nothing" | "$ID/Nothing")).then_some(style);
+        }
         a.size = values.point_size;
         a.leading = values.leading.as_deref().and_then(|leading| names::leading_in(leading.trim()));
         // Automatic kerning may carry an inactive numeric value (including the

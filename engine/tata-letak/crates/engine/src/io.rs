@@ -167,12 +167,43 @@ pub fn write_file(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), String> {
     let path = path.as_ref();
     touch(path);
     crate::file_access::check_write(path)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    backup_interchange(path).map_err(|e| format!("{}: backup failed: {e}", path.display()))?;
     // Replaced atomically where there is a real file system (see `atomic`).
     #[cfg(not(target_arch = "wasm32"))]
     let written = crate::atomic::write_atomic(path, bytes);
     #[cfg(target_arch = "wasm32")]
     let written = std::fs::write(path, bytes);
     written.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Keep the first original before replacing an interchange file. A failed backup aborts the write.
+#[cfg(not(target_arch = "wasm32"))]
+fn backup_interchange(path: &Path) -> std::io::Result<()> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "docx" | "idml" | "pdf" | "indd" | "indb") || !path.try_exists()? {
+        return Ok(());
+    }
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".bak");
+    let backup = PathBuf::from(name);
+    for p in [path, backup.as_path()] {
+        crate::file_access::check_read(p).map_err(std::io::Error::other)?;
+    }
+    crate::file_access::check_write(&backup).map_err(std::io::Error::other)?;
+    match std::fs::symlink_metadata(&backup) {
+        Ok(m) if m.is_file() && !m.file_type().is_symlink() => return Ok(()),
+        Ok(_) => return Err(std::io::Error::other("backup is not a regular file")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+        Err(e) => return Err(e),
+    }
+    let mut input = open_read(path)?;
+    let parent = backup.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut output = tempfile::NamedTempFile::new_in(parent)?;
+    std::io::copy(&mut input, &mut output)?;
+    output.as_file().sync_all()?;
+    output.persist_noclobber(&backup).map_err(|e| e.error)?;
+    Ok(())
 }
 
 /// Atomically replace the file at `path` with the contents of `staged`, a private temporary file
@@ -183,6 +214,7 @@ pub fn replace_with(path: impl AsRef<Path>, staged: impl AsRef<Path>) -> std::io
     let path = path.as_ref();
     touch(path);
     crate::file_access::check_write(path).map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e))?;
+    backup_interchange(path)?;
     let mut input = std::fs::File::open(staged)?;
     crate::atomic::write_atomic_with(path, |file| std::io::copy(&mut input, file).map(|_| ()))
 }
@@ -275,6 +307,27 @@ mod read_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interchange_overwrites_keep_original_and_refuse_failed_backups() {
+        let dir = std::env::temp_dir().join(format!("dc-interchange-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for ext in ["docx", "IDML", "pdf", "indd", "indb"] {
+            let path = dir.join(format!("source.{ext}"));
+            let backup = dir.join(format!("source.{ext}.bak"));
+            std::fs::write(&path, b"original").unwrap();
+            write_file(&path, b"edit one").unwrap();
+            write_file(&path, b"edit two").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"edit two");
+            assert_eq!(std::fs::read(&backup).unwrap(), b"original");
+            std::fs::remove_file(&backup).unwrap();
+            std::fs::create_dir(&backup).unwrap();
+            assert!(write_file(&path, b"must not replace").is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"edit two");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A FIFO nobody writes to must not hang a read (the open used to block forever).
     #[test]

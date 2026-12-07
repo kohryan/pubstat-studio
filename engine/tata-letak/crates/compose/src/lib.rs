@@ -24,6 +24,7 @@ mod outline;
 mod overlay;
 mod parabox;
 mod placed;
+mod positioned;
 mod reuse;
 mod ruby;
 pub mod shape;
@@ -3239,6 +3240,9 @@ fn compose_run(
     traced: bool,
 ) -> Option<(ComposedStory, Option<reuse::Trace>)> {
     let db = &db.scoped(doc.font_scope);
+    if let Some(composed) = positioned::compose(doc, story, frames, db) {
+        return Some((composed, None));
+    }
     let mut out = ComposedStory { story: story.id, rev: story.rev, text_len: story.text.len(), ..Default::default() };
     let mut styles_tab: Vec<RunStyle> = Vec::new();
     let mut missing_fonts: HashMap<String, bool> = HashMap::new();
